@@ -21,3 +21,12 @@ FRONTEND_ORIGINS = [
 ]
 ACCESS_TOKEN_MINUTES = 60
 INVITATION_DAYS = 7
+
+# Operator-controlled feeds only; clients cannot submit URLs to the crawler.
+NEWS_RSS_URLS = [x.strip() for x in os.getenv(
+    "NEWS_RSS_URLS",
+    "https://www.yna.co.kr/rss/international.xml,https://feeds.bbci.co.uk/news/world/rss.xml",
+).split(",") if x.strip()]
+NEWS_POLL_SECONDS = int(os.getenv("NEWS_POLL_SECONDS", "1800"))
+if NEWS_POLL_SECONDS != 0 and NEWS_POLL_SECONDS < 300:
+    raise RuntimeError("NEWS_POLL_SECONDS must be 0 (disabled) or at least 300.")

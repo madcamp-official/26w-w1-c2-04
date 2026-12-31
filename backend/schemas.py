@@ -85,3 +85,34 @@ class InvitationStatus(BaseModel):
     map_id: UUID
     expires_at: datetime
     status: Literal["revoked", "used", "expired", "active"]
+
+
+class NewsArticle(BaseModel):
+    id: UUID
+    title: str
+    url: str
+    publisher: str
+    published_at: datetime | None
+    collected_at: datetime
+    location_id: str
+    location_name: str
+    location_kind: Literal['country', 'city']
+    country_code: str
+    latitude: float
+    longitude: float
+    location_accuracy: Literal['representative'] = 'representative'
+
+
+class NewsPage(BaseModel):
+    items: list[NewsArticle]
+    limit: int
+    offset: int
+    has_more: bool
+
+
+class NewsRefresh(BaseModel):
+    status: Literal['ok', 'partial', 'failed', 'busy', 'cooldown']
+    feeds_succeeded: int
+    feeds_failed: int
+    inserted: int
+    skipped: int

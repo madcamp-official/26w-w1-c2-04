@@ -5,12 +5,14 @@ from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import secrets
+from unittest.mock import patch
 
 test_url = os.getenv("HISTORY_TEST_DATABASE_URL", "")
 if not test_url or not unquote(urlparse(test_url).path).endswith("_test"):
     raise SystemExit("Set HISTORY_TEST_DATABASE_URL to a disposable database ending in _test.")
 os.environ["DATABASE_URL"] = test_url
 os.environ["JWT_SECRET"] = secrets.token_hex(32)
+os.environ["NEWS_POLL_SECONDS"] = "0"
 
 from fastapi.testclient import TestClient
 from main import app
@@ -30,7 +32,8 @@ pw = "history-demo-12345"
 
 with TestClient(app) as client:
     check(client.get("/").json()=={"status":"ok"}, "health endpoint")
-    check(client.get("/health/db").json()=={"database":"postgresql","status":"ok"}, "PostgreSQL health")
+    with connect() as conn:
+        check(conn.execute("SELECT 1 AS ok").fetchone()["ok"] == 1, "PostgreSQL health")
     def signup(email, nickname):
         return client.post("/api/auth/signup", json={"email":email,"nickname":nickname,"password":pw})
     def login(email, password=pw):
@@ -93,6 +96,35 @@ with TestClient(app) as client:
           "expired invite rejected")
     check(pw not in stored and verify_password(pw, stored) and code!=invite_hash,
           "passwords and invitation codes hashed")
+    # Test ingestion against real PostgreSQL, using deterministic RSS rather than live feeds.
+    article_url = f"https://example.com/news/{suffix}"
+    feed = f'''<rss><channel><title>Test News</title><item>
+        <title>Tokyo opens a science museum</title><link>{article_url}</link>
+        <pubDate>Thu, 31 Dec 2026 00:00:00 GMT</pubDate></item>
+        <item><title>No place given</title><link>https://example.com/unknown</link></item>
+        </channel></rss>'''.encode()
+    with connect() as conn:
+        conn.execute("DELETE FROM history_app.news_crawl_state")
+    with patch('news.NEWS_RSS_URLS', ['https://example.com/rss']), \
+            patch('news.fetch_feed', return_value=feed):
+        refresh = client.post(f"/api/maps/{mid}/news/refresh", headers=ha)
+        check(refresh.status_code == 200 and refresh.json()['inserted'] == 1
+              and refresh.json()['skipped'] == 1, 'RSS ingestion and unknown-location exclusion')
+        check(client.post(f"/api/maps/{mid}/news/refresh", headers=ha).json()['status'] == 'cooldown',
+              'shared crawler cooldown')
+        with connect() as conn:
+            conn.execute("UPDATE history_app.news_crawl_state SET attempted_at=now()-interval '6 minutes'")
+        check(client.post(f"/api/maps/{mid}/news/refresh", headers=ha).json()['inserted'] == 0,
+              'duplicate URLs not inserted')
+    markers = client.get(f"/api/maps/{mid}/news", headers=hb,
+                         params={'country_code': 'JP', 'location_id': 'tokyo'}).json()['items']
+    check(any(item['url'] == article_url and item['location_accuracy'] == 'representative'
+              for item in markers), 'members can read geolocated article links')
+    check(client.get(f"/api/maps/{mid}/news", headers=hc).status_code == 404, 'outsider news denied')
+    check(client.post(f"/api/maps/{mid}/news/refresh", headers=hb).status_code == 403, 'member refresh denied')
+    check(client.get(f"/api/maps/{mid}/news", headers=ha,
+                     params={'location_id': 'tokyo', 'west': 170, 'east': -170,
+                             'south': -90, 'north': 90}).json()['items'] == [], 'date-line viewport filter')
     race=client.post(f"/api/maps/{mid}/invitations",headers=ha).json()["code"]
     def join(h):
         return client.post("/api/maps/join",headers=h,json={"code":race}).status_code

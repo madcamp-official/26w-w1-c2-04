@@ -40,3 +40,26 @@ CREATE TABLE IF NOT EXISTS history_app.invitations (
     CHECK ((used_by IS NULL) = (used_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_invitation_map ON history_app.invitations(map_id);
+
+CREATE TABLE IF NOT EXISTS history_app.news_articles (
+    id UUID PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    publisher TEXT NOT NULL,
+    published_at TIMESTAMPTZ,
+    collected_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    location_id TEXT NOT NULL,
+    location_name TEXT NOT NULL,
+    location_kind TEXT NOT NULL CHECK (location_kind IN ('country', 'city')),
+    country_code TEXT NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION NOT NULL CHECK (longitude BETWEEN -180 AND 180)
+);
+CREATE INDEX IF NOT EXISTS idx_news_published
+    ON history_app.news_articles ((COALESCE(published_at, collected_at)) DESC, id);
+CREATE INDEX IF NOT EXISTS idx_news_country ON history_app.news_articles(country_code);
+CREATE INDEX IF NOT EXISTS idx_news_location ON history_app.news_articles(location_id);
+CREATE TABLE IF NOT EXISTS history_app.news_crawl_state (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    attempted_at TIMESTAMPTZ NOT NULL
+);

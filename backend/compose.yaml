@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: history
+      POSTGRES_USER: history
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python setup_env.py first}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - history_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U history -d history"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+volumes:
+  history_pgdata:

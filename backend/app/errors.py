@@ -1,4 +1,5 @@
 """모든 오류를 {"success": false, "data": null, "error": {"code", "message"}} 모양으로 보낸다."""
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -32,6 +33,10 @@ def add_error_handlers(app: FastAPI) -> None:
         if exc.status_code == 404:
             return _response(404, "NOT_FOUND", "찾을 수 없습니다.")
         return _response(exc.status_code, "HTTP_ERROR", str(exc.detail))
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def database_down(request: Request, exc: psycopg.OperationalError):
+        return _response(503, "SERVICE_UNAVAILABLE", "서비스에 일시적으로 연결할 수 없습니다.")
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):

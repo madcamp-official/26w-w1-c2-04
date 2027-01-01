@@ -1,6 +1,8 @@
 import datetime as dt
 import unittest
+from unittest.mock import patch
 
+import psycopg
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -102,6 +104,10 @@ class MapTest(unittest.TestCase):
         self.check_error(400, "INVALID_DATE_RANGE", {"date": str(today() - dt.timedelta(days=30))})
         response = client.get("/api/nothing")
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (404, "NOT_FOUND"))
+
+    def test_database_down(self):
+        with patch("app.repository.queries.load_stories", side_effect=psycopg.OperationalError):
+            self.check_error(503, "SERVICE_UNAVAILABLE", {})
 
 
 if __name__ == "__main__":

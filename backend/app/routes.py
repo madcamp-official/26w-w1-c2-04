@@ -42,7 +42,7 @@ def resolve_day(day: dt.date | None, now: dt.datetime) -> tuple[dt.date, Period]
             400, "INVALID_DATE_RANGE", "조회 가능한 날짜는 오늘을 포함한 최근 30일입니다."
         )
     start = dt.datetime.combine(day, dt.time.min, KST).astimezone(dt.UTC)
-    return day, Period(start, start + dt.timedelta(days=1), now)
+    return day, Period(start, start + dt.timedelta(days=1))
 
 
 # 여러 API가 함께 받는 요청값. Depends에 넣으면 FastAPI가 먼저 실행해 결과를 넘겨준다.
@@ -88,13 +88,14 @@ Page = Annotated[PageRequest, Depends(page_request)]
 @router.get("/map")
 def get_map(day: Day, level: MapLevel = "country") -> ApiResponse[MapData]:
     """지역별 사건 수."""
-    now = day.period.now
+    today = dt.datetime.now(KST).date()
+    coverage = repository.get_coverage(day.period, today)
     return ApiResponse(
         data=MapData(
             **day.as_response(),
             level=level,
-            last_updated_at=repository.get_last_updated_at(now),
-            coverage_status=repository.get_coverage_status(day.date, now.astimezone(KST).date()),
+            last_updated_at=repository.get_last_updated_at(),
+            coverage_status=coverage.get(day.date, "pending"),
             places=repository.get_map_places(level, day.period),
         )
     )
@@ -104,22 +105,26 @@ def get_map(day: Day, level: MapLevel = "country") -> ApiResponse[MapData]:
 def get_dates() -> ApiResponse[DatesData]:
     """고를 수 있는 최근 30일과 날짜별 사건 수. 오래된 날짜부터 보낸다."""
     now = dt.datetime.now(dt.UTC)
-    today = now.astimezone(KST).date()
+    today, last_day = resolve_day(None, now)
+    first = today - dt.timedelta(days=SELECTABLE_DAYS - 1)
+    period = Period(resolve_day(first, now)[1].start, last_day.end)
+    counts = repository.get_day_counts(period)
+    coverage = repository.get_coverage(period, today)
     dates = []
-    for days_ago in reversed(range(SELECTABLE_DAYS)):
-        day, period = resolve_day(today - dt.timedelta(days=days_ago), now)
-        story_count, article_count = repository.get_day_counts(period)
+    for i in range(SELECTABLE_DAYS):
+        day = first + dt.timedelta(days=i)
+        story_count, article_count = counts.get(day, (0, 0))
         dates.append(
             DateCount(
                 date=day,
                 story_count=story_count,
                 article_count=article_count,
-                coverage_status=repository.get_coverage_status(day, today),
+                coverage_status=coverage.get(day, "pending"),
             )
         )
     return ApiResponse(
         data=DatesData(
-            available_from=dates[0].date,
+            available_from=first,
             available_to=today,
             timezone="Asia/Seoul",
             dates=dates,
@@ -179,13 +184,11 @@ def get_story(
     id: Annotated[str, Path(pattern="^[0-9]+$")], day: Day, page: Page
 ) -> ApiResponse[StoryDetailData]:
     """사건 상세와 고른 날짜의 기사."""
-    story = repository.get_story(id, day.period)
-    if story is None:
-        raise ApiError(404, "NOT_FOUND", "사건을 찾을 수 없습니다.")
     scope = ["story", id, str(day.date)]
-    articles, has_more = repository.find_story_articles(
-        id, day.period, page.limit, page.after(scope)
-    )
+    found = repository.get_story(id, day.period, page.limit, page.after(scope))
+    if found is None:
+        raise ApiError(404, "NOT_FOUND", "사건을 찾을 수 없습니다.")
+    story, articles, has_more = found
     last = repository.article_position(articles[-1]) if articles else None
     return ApiResponse(
         data=StoryDetailData(
@@ -234,8 +237,7 @@ def create_report(report: ReportRequest, request: Request) -> ApiResponse[Report
     """위치 오류 신고. 접수만 하고, 지도는 팀이 확인한 뒤에 바뀐다."""
     now = dt.datetime.now(dt.UTC)
     check_report_limit(request, now)
-    _, today = resolve_day(None, now)
-    if not repository.article_exists(report.article_id, today):
+    if not repository.article_exists(report.article_id):
         raise ApiError(404, "NOT_FOUND", "기사를 찾을 수 없습니다.")
     if report.suggested_place_id and repository.get_place(report.suggested_place_id) is None:
         raise ApiError(404, "NOT_FOUND", "제안한 장소를 찾을 수 없습니다.")

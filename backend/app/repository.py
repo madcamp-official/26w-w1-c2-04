@@ -1,18 +1,17 @@
-"""데이터를 꺼내 오는 곳.
+"""데이터를 API에 맞는 모양으로 만드는 곳. DB에서 읽는 SQL은 queries.py에 있다.
 
-지금은 가짜 데이터를 읽는다. DB가 준비되면 이 파일의 함수 안쪽만 SQL 조회로 바꾼다.
-함수의 입력과 출력이 그대로면 routes.py와 화면은 고치지 않아도 된다.
-
+하루의 사건은 많아도 수천 개라, 하루치를 읽은 뒤 묶고 정렬하고 나누는 일은 파이썬으로 한다.
 모든 조회는 start 이상 end 미만에 수집된 기사만 본다. 목록은 (이번에 보낼 것, 뒤에 더 있는지)를 돌려준다.
 """
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from uuid import UUID
 
-from .fake_data import FAKE_DAYS, STORIES, FakeArticle, FakeStory, fake_articles
+from . import queries
 from .pagination import Position
 from .places import PLACES, is_fallback, place_on_map
+from .queries import StoryRow
 from .schemas import (
     Article,
     CoverageStatus,
@@ -27,48 +26,46 @@ from .schemas import (
     TopStory,
 )
 
+FILES_PER_DAY = 96  # GDELT는 15분마다 파일을 하나씩 낸다
+
 
 @dataclass(frozen=True)
 class Period:
     start: datetime
     end: datetime
-    now: datetime  # 가짜 데이터가 아직 오지 않은 시각의 기사를 만들지 않게 한다
 
 
-def get_last_updated_at(now: datetime) -> datetime | None:
-    """마지막 수집 시각. 15분마다 수집한다고 가정한다."""
-    return now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+def get_last_updated_at() -> datetime | None:
+    updated_at = queries.last_updated_at()
+    return updated_at and updated_at.replace(microsecond=0)
 
 
-def get_coverage_status(day: date, today: date) -> CoverageStatus:
-    """그 날짜의 뉴스를 얼마나 모았는지. 오늘은 아직 끝나지 않아 항상 일부다."""
-    if day == today:
-        return "partial"
-    return "complete" if (today - day).days < FAKE_DAYS else "pending"
+def get_coverage(period: Period, today: date) -> dict[date, CoverageStatus]:
+    """날짜별로 뉴스를 얼마나 모았는지. 없는 날짜는 아직 처리한 파일이 없다는 뜻이다."""
+    coverage = {
+        day: "complete" if files >= FILES_PER_DAY else "partial"
+        for day, files in queries.count_files_by_day(period.start, period.end).items()
+    }
+    coverage[today] = "partial"  # 오늘은 아직 끝나지 않아 항상 일부다
+    return coverage
 
 
-def _articles_of(story: FakeStory, period: Period) -> list[FakeArticle]:
-    return fake_articles(story, period.start, period.end, get_last_updated_at(period.now))
-
-
-def get_day_counts(period: Period) -> tuple[int, int]:
-    """하루의 사건 수와 기사 수. 지도에 없는 장소 미확정 사건도 센다."""
-    counts = [len(_articles_of(story, period)) for story in STORIES]
-    return sum(1 for count in counts if count), sum(counts)
+def get_day_counts(period: Period) -> dict[date, tuple[int, int]]:
+    """날짜별 사건 수와 기사 수. 지도에 없는 장소 미확정 사건도 센다."""
+    return queries.count_by_day(period.start, period.end)
 
 
 def get_map_places(level: MapLevel, period: Period) -> list[MapPlace]:
     """사건을 지도 단계에 맞는 원으로 모아 센다."""
     groups = defaultdict(list)
-    for story in STORIES:
-        articles = _articles_of(story, period)
-        if story.place_id and articles:
-            groups[place_on_map(story.place_id, level)].append((story, articles))
+    for story in queries.load_stories(period.start, period.end):
+        if story.place_id:
+            groups[place_on_map(story.place_id, level)].append(story)
 
     result = []
     for place_id, stories in groups.items():
         # 가장 최근에 기사가 나온 사건. 같으면 번호가 큰 사건. (기사는 최신순이라 첫 기사가 가장 최근)
-        top, _ = max(stories, key=lambda item: (item[1][0].seen_at, item[0].id))
+        top = max(stories, key=lambda story: (story.articles[0].seen_at, story.id))
         place = PLACES[place_id]
         result.append(
             MapPlace(
@@ -79,7 +76,7 @@ def get_map_places(level: MapLevel, period: Period) -> list[MapPlace]:
                 place_level=place.level,
                 is_fallback=is_fallback(place_id, level),
                 story_count=len(stories),
-                article_count=sum(len(articles) for _, articles in stories),
+                article_count=sum(len(story.articles) for story in stories),
                 top_story=TopStory(id=str(top.id), title=top.title),
             )
         )
@@ -91,7 +88,8 @@ def get_place(place_id: str) -> Place | None:
     return Place.model_validate(record, from_attributes=True) if record else None
 
 
-def _summary(story: FakeStory, articles: list[FakeArticle]) -> StorySummary:
+def _summary(story: StoryRow) -> StorySummary:
+    articles = story.articles
     return StorySummary(
         id=str(story.id),
         title=story.title,
@@ -140,16 +138,15 @@ def find_place_stories(
 ) -> tuple[int, list[StorySummary], bool]:
     """지역의 사건. map_level이 있으면 그 단계의 지도에서 같은 원에 모인 사건만."""
     found = []
-    for story in STORIES:
+    for story in queries.load_stories(period.start, period.end):
         if story.place_id is None:
             continue
         if map_level:
             matched = place_on_map(story.place_id, map_level) == place_id
         else:
             matched = _is_inside(story.place_id, place_id)
-        articles = _articles_of(story, period) if matched else []
-        if articles:
-            found.append(_summary(story, articles))
+        if matched:
+            found.append(_summary(story))
     return len(found), *_cut(found, story_position, limit, after)
 
 
@@ -157,26 +154,21 @@ def find_unplaced_stories(
     status: str | None, period: Period, limit: int, after: Position | None
 ) -> tuple[int, list[StorySummary], bool]:
     """장소가 없거나(none) 정하지 못한(hold) 사건."""
-    found = []
-    for story in STORIES:
-        if story.status == "located" or (status and story.status != status):
-            continue
-        articles = _articles_of(story, period)
-        if articles:
-            found.append(_summary(story, articles))
+    found = [
+        _summary(story)
+        for story in queries.load_stories(period.start, period.end)
+        if story.status != "located" and status in (None, story.status)
+    ]
     return len(found), *_cut(found, story_position, limit, after)
 
 
-def get_story(story_id: str, period: Period) -> StorySummary | None:
-    story = next((s for s in STORIES if str(s.id) == story_id), None)
-    return _summary(story, _articles_of(story, period)) if story else None
-
-
-def find_story_articles(
+def get_story(
     story_id: str, period: Period, limit: int, after: Position | None
-) -> tuple[list[Article], bool]:
-    story = next(s for s in STORIES if str(s.id) == story_id)
-    place = get_place(story.place_id) if story.place_id else None
+) -> tuple[StorySummary, list[Article], bool] | None:
+    """사건 하나와 고른 날짜의 기사."""
+    story = queries.load_story(story_id, period.start, period.end)
+    if story is None:
+        return None
     articles = [
         Article(
             id=article.id,
@@ -184,13 +176,13 @@ def find_story_articles(
             outlet_name=article.outlet_name,
             url=article.url,
             seen_at=article.seen_at,
-            published_at=None,  # 수집 자료에 발행 시각이 없는 경우가 많다
-            place_status=story.status,
-            place=place,
+            published_at=article.published_at,
+            place_status=article.status,
+            place=get_place(article.place_id) if article.place_id else None,
         )
-        for article in _articles_of(story, period)
+        for article in story.articles
     ]
-    return _cut(articles, article_position, limit, after)
+    return _summary(story), *_cut(articles, article_position, limit, after)
 
 
 def search_stories(
@@ -198,13 +190,12 @@ def search_stories(
 ) -> tuple[int, list[SearchItem], bool]:
     """기사 제목 중 하나라도 q를 포함하는 사건. 맞은 기사 중 가장 최근 것을 함께 보낸다."""
     found = []
-    for story in STORIES:
-        articles = _articles_of(story, period)
-        matched = next((a for a in articles if q.casefold() in a.title.casefold()), None)
+    for story in queries.load_stories(period.start, period.end):
+        matched = next((a for a in story.articles if q.casefold() in a.title.casefold()), None)
         if matched:
             found.append(
                 SearchItem(
-                    story=_summary(story, articles),
+                    story=_summary(story),
                     matched_article_id=matched.id,
                     matched_title=matched.title,
                 )
@@ -241,16 +232,12 @@ def search_places(q: str, limit: int) -> list[PlaceMatch]:
     ]
 
 
-def article_exists(article_id: UUID, today: Period) -> bool:
-    for days_ago in range(FAKE_DAYS):
-        shift = timedelta(days=days_ago)
-        period = Period(today.start - shift, today.end - shift, today.now)
-        if any(a.id == article_id for story in STORIES for a in _articles_of(story, period)):
-            return True
-    return False
+def article_exists(article_id: UUID) -> bool:
+    return queries.article_exists(article_id)
 
 
-# DB가 생기기 전까지 신고를 기억해 두는 곳. 서버를 끄면 사라진다.
+# 신고를 기억해 두는 곳. 서버를 끄면 사라진다.
+# DB의 reports 표는 회원만 신고할 수 있어서, 로그인 없이 받도록 고친 뒤에 옮긴다.
 _reports: list[tuple[ReportData, ReportRequest]] = []
 
 

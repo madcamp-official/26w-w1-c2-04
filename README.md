@@ -113,6 +113,16 @@ CREATE TABLE users (
 
 Python 3.11 이상과 Node.js 22.12 이상이 필요합니다. 터미널 두 개를 엽니다. (Windows PowerShell 기준)
 
+진짜 뉴스는 캠프 VM의 PostgreSQL에 있습니다. PC에 PostgreSQL을 설치하지 않고, VPN을 켠 뒤 SSH로 이어서 씁니다. `news-map`은 `~/.ssh/config`에 등록한 VM의 이름입니다.
+
+```powershell
+# 처음 한 번: DB 비밀번호가 든 설정 파일을 받는다. 커밋하지 않는다.
+scp news-map:news-map/backend/.env backend/.env
+
+# 터미널 0: DB 연결. 켜 둔 채로 둔다. 아무 말도 안 나오면 연결된 것이다.
+ssh -N -L 5432:127.0.0.1:5432 news-map
+```
+
 ```powershell
 # 터미널 1: API 서버
 cd backend
@@ -134,10 +144,9 @@ npm run dev
 - API 테스트: `backend`에서 `.venv\Scripts\python -m unittest`
 - 화면 검사: `frontend`에서 `npm run lint`와 `npm run build`
 
-지금은 DB 없이 `backend/app/fake_data.py`의 가짜 사건 20개를 보여 줍니다.
-DB가 준비되면 `backend/app/repository.py`의 함수 안쪽만 조회로 바꿉니다.
+API 테스트는 `backend/tests/fake_data.py`의 가짜 사건 20개를 써서 DB 없이도 돌아갑니다.
 
-뉴스 수집은 웹 서버와 따로 `backend`에서 `.venv\Scripts\python collector.py`로 실행합니다. PostgreSQL과 `backend/.env`가 필요하며, 준비하는 방법은 [backend/README.md](backend/README.md)에 있습니다.
+뉴스 수집(`collector.py`)은 VM에서 `news-collector` 서비스로 계속 돌고 있어 PC에서 켤 필요가 없습니다. 따로 DB를 만들어 돌릴 때는 준비하는 방법은 [backend/README.md](backend/README.md)에 있습니다.
 
 ### 배포용 실행
 
@@ -160,18 +169,20 @@ cd ../backend
 
 캠프 VM의 `~/news-map`에 코드와 빌드한 화면을 올리고, `news-map` 서비스(systemd)로 실행합니다. 공개 주소는 Cloudflare 터널이 VM의 8000번으로 이어 줍니다.
 
-VPN을 켜고 레포 폴더에서 실행합니다. `news-map`은 각자 `~/.ssh/config`에 등록한 VM의 이름입니다.
+커밋한 코드가 올라갑니다. VPN을 켜고 레포 폴더에서 실행합니다. `news-map`은 각자 `~/.ssh/config`에 등록한 VM의 이름입니다.
 
 ```powershell
 npm --prefix frontend run build
-ssh news-map "rm -rf ~/news-map/backend/app ~/news-map/frontend/dist"
-scp -r backend/app backend/requirements.txt news-map:news-map/backend/
+git archive -o "$env:TEMP\backend.tar" HEAD backend
+scp "$env:TEMP\backend.tar" news-map:backend.tar
+ssh news-map "rm -rf ~/news-map/backend/app ~/news-map/frontend/dist && tar -xf backend.tar -C ~/news-map"
 scp -r frontend/dist news-map:news-map/frontend/
-ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart news-map"
+ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart news-map news-collector"
 ```
 
 - 상태: `ssh news-map "systemctl status news-map"`
 - 기록: `ssh news-map "journalctl -u news-map -n 50"`
+- 뉴스 수집은 `news-map` 대신 `news-collector`로 봅니다.
 
 ### 지도 자료 출처
 

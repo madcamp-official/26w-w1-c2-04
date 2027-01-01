@@ -21,14 +21,6 @@ class ApiResponse(BaseModel, Generic[T]):
     error: None = None
 
 
-class Place(BaseModel):
-    id: str
-    name: str
-    place_level: PlaceLevel
-    lat: float
-    lng: float
-
-
 class DateCount(BaseModel):
     date: dt.date
     story_count: int
@@ -48,7 +40,12 @@ class TopStory(BaseModel):
     title: str
 
 
-class MapPlace(Place):
+class MapPlace(BaseModel):
+    id: str
+    name: str
+    lat: float
+    lng: float
+    place_level: PlaceLevel
     is_fallback: bool  # 요청한 단계보다 넓은 장소까지만 알려진 사건을 모은 원
     story_count: int
     article_count: int

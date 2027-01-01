@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchDates, fetchMap } from './api'
-import type { DateCount, MapData } from './api'
+import type { DateCount, MapData, MapLevel } from './api'
 import NewsMap from './NewsMap'
 
 type Status = 'loading' | 'ready' | 'error'
@@ -25,28 +25,29 @@ function summary(map: MapData) {
 
 export default function App() {
   const [date, setDate] = useState<string | null>(null) // null이면 오늘
+  const [level, setLevel] = useState<MapLevel>('country')
   const [dates, setDates] = useState<DateCount[]>([])
   const [map, setMap] = useState<MapData | null>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [attempt, setAttempt] = useState(0)
 
-  // 처음 열 때, 날짜를 바꿀 때, 다시 시도할 때 데이터를 받는다.
+  // 처음 열 때, 날짜나 지도 단계를 바꿀 때, 다시 시도할 때 데이터를 받는다.
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([fetchDates(controller.signal), fetchMap('country', date, controller.signal)])
+    Promise.all([fetchDates(controller.signal), fetchMap(level, date, controller.signal)])
       .then(([newDates, newMap]) => {
         setDates(newDates.dates)
         setMap(newMap)
         setStatus('ready')
       })
       .catch(() => {
-        // 날짜를 바꾸며 취소한 이전 요청은 오류로 보지 않는다.
+        // 날짜나 단계를 바꾸며 취소한 이전 요청은 오류로 보지 않는다.
         if (controller.signal.aborted) return
         setMap(null)
         setStatus('error')
       })
     return () => controller.abort()
-  }, [date, attempt])
+  }, [date, level, attempt])
 
   function selectDate(newDate: string) {
     setStatus('loading')
@@ -82,7 +83,7 @@ export default function App() {
         </p>
         {status === 'error' && <button onClick={retry}>다시 시도</button>}
       </header>
-      <NewsMap places={map?.places ?? NO_PLACES} />
+      <NewsMap places={map?.places ?? NO_PLACES} onLevelChange={setLevel} />
     </div>
   )
 }

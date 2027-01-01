@@ -6,38 +6,9 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from .fake_data import PLACES, STORIES
+from .fake_data import STORIES
+from .places import PLACES, is_fallback, place_on_map
 from .schemas import CoverageStatus, MapLevel, MapPlace, TopStory
-
-# 숫자가 클수록 좁은 장소다.
-LEVEL_DEPTH = {"country": 0, "sido": 1, "sigungu": 2}
-
-
-def _is_domestic(place_id: str) -> bool:
-    return place_id == "KR" or place_id.startswith("KR-")
-
-
-def _place_on_map(place_id: str, level: MapLevel) -> str:
-    """사건의 장소를, 지도 단계에 맞는 원의 장소로 바꾼다."""
-    item = PLACES[place_id]
-    if _is_domestic(place_id):
-        # 요청한 단계보다 좁으면 넓은 장소로 올라간다. (시도 단계: 해운대구 -> 부산)
-        while LEVEL_DEPTH[item.place.place_level] > LEVEL_DEPTH[level]:
-            item = PLACES[item.parent_id]
-    elif item.place.place_level == "city" and level != "sigungu":
-        # 해외 도시는 가장 자세한 단계에서만 따로 보여 준다.
-        item = PLACES[item.parent_id]
-    return item.place.id
-
-
-def _is_fallback(place_id: str, level: MapLevel) -> bool:
-    """요청한 단계보다 넓은 장소에 남은 원인지."""
-    place_level = PLACES[place_id].place.place_level
-    if _is_domestic(place_id):
-        return LEVEL_DEPTH[place_level] < LEVEL_DEPTH[level]
-    # 해외는 가장 자세한 단계에서만 도시로 나뉜다. 그때 나라에 남은 원만 해당한다.
-    return level == "sigungu" and place_level == "country"
-
 
 def get_last_updated_at(now: datetime) -> datetime | None:
     """마지막 수집 시각. 15분마다 수집한다고 가정한다."""
@@ -81,16 +52,21 @@ def get_map_places(
             continue
         seen = _fake_seen_times(story, start, end, now)
         if seen:
-            groups[_place_on_map(story.place_id, level)].append((story, seen))
+            groups[place_on_map(story.place_id, level)].append((story, seen))
 
     result = []
     for place_id, stories in groups.items():
         # 가장 최근에 기사가 나온 사건. 같으면 번호가 큰 사건.
         top, _ = max(stories, key=lambda s: (max(s[1]), s[0].id))
+        place = PLACES[place_id]
         result.append(
             MapPlace(
-                **PLACES[place_id].place.model_dump(),
-                is_fallback=_is_fallback(place_id, level),
+                id=place.id,
+                name=place.name,
+                lat=place.lat,
+                lng=place.lng,
+                place_level=place.level,
+                is_fallback=is_fallback(place_id, level),
                 story_count=len(stories),
                 article_count=sum(len(seen) for _, seen in stories),
                 top_story=TopStory(id=str(top.id), title=top.title),

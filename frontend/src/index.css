@@ -54,3 +54,20 @@ button {
   font-size: 14px;
   padding: 4px 8px;
 }
+
+/* 더 자세한 위치를 모르는 사건을 모은 원 */
+.dot.fallback {
+  border: 3px dashed #c2410c;
+  background: #fff;
+  color: #9a3412;
+}
+
+.dot span {
+  position: absolute;
+  top: 100%;
+  color: #1f2933;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}

@@ -80,6 +80,14 @@ def seed_places(db):
 
 def replace_locations(db, article_id, title, locations):
 
+    # 관리자 승인으로 지정한 위치는 자동 수집기가 덮어쓰지 않는다.
+    state = db.execute(
+        "SELECT manual_override FROM newsmap_app.news_articles WHERE id = %s",
+        (article_id,)
+    ).fetchone()
+    if state and state["manual_override"]:
+        return
+
     known = {
         p.id: p
         for p in locations

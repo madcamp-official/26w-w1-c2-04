@@ -1,12 +1,18 @@
 import type { MapPlace } from './api'
 
 /** 사건이 있는 곳에서 물결처럼 퍼지는 점과 이름표. 모양과 움직임은 index.css의 .dot이 정한다. */
-export function createDot(place: MapPlace, selected: boolean, onSelect: (place: MapPlace) => void) {
+export function createDot(
+  place: MapPlace,
+  selected: boolean,
+  onSelect: (place: MapPlace) => void,
+  pulse = false,
+) {
   const dot = document.createElement('button')
   dot.addEventListener('click', () => onSelect(place))
   // 사건이 많을수록 크게. 제곱근을 써서 큰 수가 지도를 다 덮지 않게 한다.
-  const size = Math.min(26 + 6 * Math.sqrt(place.story_count), 80)
+  const size = Math.min(12 + 4 * Math.sqrt(place.story_count), 44)
   dot.className = 'dot'
+  dot.classList.toggle('pulse', pulse)
   // is_fallback: 더 자세한 위치를 모르는 사건을 모은 점. 점선으로 구분한다.
   dot.classList.toggle('fallback', place.is_fallback)
   dot.classList.toggle('selected', selected)
@@ -31,7 +37,10 @@ export function hideOverlaps(dots: HTMLElement[]) {
       const box = dot.querySelector('span')!.getBoundingClientRect()
       const overlaps = shown.some(
         (other) =>
-          box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top,
+          box.left < other.right &&
+          box.right > other.left &&
+          box.top < other.bottom &&
+          box.bottom > other.top,
       )
       if (!overlaps) shown.push(box)
       return !overlaps

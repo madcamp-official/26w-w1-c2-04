@@ -3,13 +3,13 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import StringConstraints
 
 from . import repository
 from .errors import ApiError
 from .pagination import Position, decode_cursor, encode_cursor
-from .rate_limit import check_report_limit
+from news_dates import KST, SELECTABLE_DAYS, day_range
 from .repository import Period
 from .schemas import (
     ApiResponse,
@@ -22,30 +22,23 @@ from .schemas import (
     PageInfo,
     PlaceSearchData,
     PlaceStoriesData,
-    ReportData,
-    ReportRequest,
     SearchData,
     StoryCountriesData,
     StoryDetailData,
     UnplacedData,
 )
 
-KST = dt.timezone(dt.timedelta(hours=9))
-SELECTABLE_DAYS = 7  # 수집기(gdelt_scheduler.py)의 HISTORY_DAYS와 같다
 
 router = APIRouter(prefix="/api")
 
 
 def resolve_day(day: dt.date | None, now: dt.datetime) -> tuple[dt.date, Period]:
     """고른 날짜를 확인하고, 한국 시간 0시부터 다음 날 0시까지를 UTC로 바꾼다."""
-    today = now.astimezone(KST).date()
-    day = day or today
-    if not today - dt.timedelta(days=SELECTABLE_DAYS - 1) <= day <= today:
-        raise ApiError(
-            400, "INVALID_DATE_RANGE", f"조회 가능한 날짜는 오늘을 포함한 최근 {SELECTABLE_DAYS}일입니다."
-        )
-    start = dt.datetime.combine(day, dt.time.min, KST).astimezone(dt.UTC)
-    return day, Period(start, start + dt.timedelta(days=1))
+    try:
+        day, start, end = day_range(day, now)
+    except ValueError as error:
+        raise ApiError(400, "INVALID_DATE_RANGE", str(error)) from None
+    return day, Period(start, end)
 
 
 # 여러 API가 함께 받는 요청값. Depends에 넣으면 FastAPI가 먼저 실행해 결과를 넘겨준다.
@@ -263,15 +256,3 @@ def search_places(
 ) -> ApiResponse[PlaceSearchData]:
     """장소 이름 찾기. 위치 신고에서 맞는 장소를 고를 때 쓴다."""
     return ApiResponse(data=PlaceSearchData(q=q, items=repository.search_places(q, limit)))
-
-
-@router.post("/reports", status_code=201)
-def create_report(report: ReportRequest, request: Request) -> ApiResponse[ReportData]:
-    """위치 오류 신고. 접수만 하고, 지도는 팀이 확인한 뒤에 바뀐다."""
-    now = dt.datetime.now(dt.UTC)
-    check_report_limit(request, now)
-    if not repository.article_exists(report.article_id):
-        raise ApiError(404, "NOT_FOUND", "기사를 찾을 수 없습니다.")
-    if report.suggested_place_id and repository.get_place(report.suggested_place_id) is None:
-        raise ApiError(404, "NOT_FOUND", "제안한 장소를 찾을 수 없습니다.")
-    return ApiResponse(data=repository.add_report(report, now))

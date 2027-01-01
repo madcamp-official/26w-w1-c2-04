@@ -138,13 +138,85 @@ type ApiResponse<T> =
   | { success: false; data: null; error: { code: string; message: string } }
 
 /** 서버가 이유를 알려 준 오류. message는 화면에 그대로 보여 줘도 된다. */
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status = 0) {
+    super(message)
+    this.status = status
+  }
+}
 
-export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export interface NewsLocation {
+  location_id: string
+  location_name: string
+  location_kind: string
+  country_code: string
+  latitude: number
+  longitude: number
+}
+export interface NewsArticle {
+  id: string
+  title: string
+  publisher: string
+  url: string
+  category: string | null
+  summary: string | null
+  image_url: string | null
+  published_at: string | null
+  observed_at: string | null
+  collected_at: string
+  locations: NewsLocation[]
+  primary_location_id: string | null
+  place_status: 'resolved' | 'unresolved'
+  story_id: string | null
+}
+export interface NewsPage {
+  items: NewsArticle[]
+  limit: number
+  offset: number
+  has_more: boolean
+}
+export interface User {
+  id: string
+  email: string
+  nickname: string
+  created_at: string
+}
+export interface LoginResult {
+  access_token: string
+  expires_in: number
+  user: User
+}
+
+export async function request<T>(
+  path: string,
+  options?: RequestInit,
+): Promise<T> {
   const response = await fetch(path, options)
-  const body: ApiResponse<T> = await response.json()
-  if (!body.success) throw new ApiError(body.error.message)
-  return body.data
+  if (response.status === 204) return undefined as T
+  const body = await response.json().catch(() => null)
+  if (body === null)
+    throw new ApiError(
+      '서버 응답을 읽지 못했습니다. 다시 시도해 주세요.',
+      response.status,
+    )
+  if (!response.ok || body?.success === false) {
+    if (
+      response.status === 401 &&
+      options?.headers &&
+      new Headers(options.headers).has('Authorization')
+    )
+      window.dispatchEvent(new Event('session-expired'))
+    const detail = body?.detail
+    const message =
+      body?.error?.message ||
+      (typeof detail === 'string' ? detail : null) ||
+      (response.status === 422
+        ? '입력한 정보의 형식과 길이를 확인해 주세요.'
+        : '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    throw new ApiError(message, response.status)
+  }
+  return (body?.success === true ? (body as ApiResponse<T>).data : body) as T
 }
 
 /** 값이 없는 항목은 빼고 주소를 만든다. */

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiPath } from './api'
 import type { Article, Place, StoryCountriesData, StoryDetailData } from './api'
 import Flag from './Flag'
-import { formatTime, placeText } from './format'
+import { placeText } from './format'
 import Notice from './Notice'
 import ReportForm from './ReportForm'
 import { useApi } from './useApi'
@@ -91,7 +91,7 @@ function ArticleItem({ article }: { article: Article }) {
         {article.title}
       </a>
       <span>
-        {article.outlet_name} · {formatTime(article.seen_at)} 수집
+        {article.outlet_name}
       </span>
       <button className="link" aria-expanded={reporting} onClick={() => setReporting(!reporting)}>
         {reporting ? '신고 닫기' : '위치 신고'}

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import FRONTEND_ORIGINS, NEWS_POLL_SECONDS
 from db import init_db
-from routers import auth, news, bookmarks
+from routers import auth, news, bookmarks, reports
 from news import poll_news
 from gdelt_scheduler import poll_gdelt
 
@@ -80,6 +80,7 @@ async def validation_error(
 
 
 app.include_router(auth.router)
+app.include_router(reports.router)
 app.include_router(bookmarks.router)
 app.include_router(news.router)
 

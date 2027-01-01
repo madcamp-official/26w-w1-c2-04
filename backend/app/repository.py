@@ -6,7 +6,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
-from uuid import UUID
 
 from . import queries
 from .pagination import Position
@@ -21,8 +20,6 @@ from .schemas import (
     MapPlace,
     Place,
     PlaceMatch,
-    ReportData,
-    ReportRequest,
     SearchItem,
     StorySummary,
     TopStory,
@@ -262,20 +259,3 @@ def search_places(q: str, limit: int) -> list[PlaceMatch]:
         )
         for _, _, _, best, record in found[:limit]
     ]
-
-
-def article_exists(article_id: UUID) -> bool:
-    return queries.article_exists(article_id)
-
-
-# 신고를 기억해 두는 곳. 서버를 끄면 사라진다.
-# DB의 reports 표는 회원만 신고할 수 있어서, 로그인 없이 받도록 고친 뒤에 옮긴다.
-_reports: list[tuple[ReportData, ReportRequest]] = []
-
-
-def add_report(report: ReportRequest, now: datetime) -> ReportData:
-    saved = ReportData(
-        id=str(len(_reports) + 1), status="open", created_at=now.replace(microsecond=0)
-    )
-    _reports.append((saved, report))
-    return saved

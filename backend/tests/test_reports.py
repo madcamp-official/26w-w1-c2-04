@@ -1,10 +1,10 @@
-import datetime as dt
 import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import rate_limit
+from routers import reports
+from .fake_reports import ReportsDb
 from app.main import app
 
 client = TestClient(app)
@@ -43,7 +43,9 @@ class PlaceSearchTest(unittest.TestCase):
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        rate_limit._recent.clear()
+        reports._attempts.clear()
+        self.db = ReportsDb()
+        app.dependency_overrides[reports.get_db] = lambda: self.db
         article = client.get("/api/stories/3").json()["data"]["articles"][0]
         self.body = {
             "article_id": article["id"],
@@ -51,6 +53,18 @@ class ReportTest(unittest.TestCase):
             "reason": " 중구 쪽입니다. ",
             "suggested_place_id": "KR-26110",
         }
+
+    def tearDown(self):
+        app.dependency_overrides.pop(reports.get_db, None)
+
+    def test_only_database_report_route_is_registered(self):
+        from app.routes import router as map_router
+        routes = [route for route in reports.router.routes if getattr(route, 'path', '') == '/api/reports']
+        self.assertEqual(len(routes), 1)
+        self.assertIs(routes[0].endpoint, reports.create_report)
+        self.assertFalse(any(getattr(route, 'path', '') == '/api/reports' for route in map_router.routes))
+        schema = client.get('/openapi.json').json()['paths']['/api/reports']['post']['requestBody']
+        self.assertEqual(schema['content']['application/json']['schema']['$ref'], '#/components/schemas/ReportInput')
 
     def post(self, headers=None, **changes):
         response = client.post("/api/reports", json=self.body | changes, headers=headers)
@@ -61,6 +75,8 @@ class ReportTest(unittest.TestCase):
         status, data = self.post()
         self.assertEqual((status, data["status"], set(data)), (201, "open", {"id", "status", "created_at"}))
         self.assertEqual(self.post(suggested_place_id=None)[0], 201)
+        self.assertEqual(len(self.db.rows), 2)
+        self.assertEqual(self.db.rows[0]['reason'], '중구 쪽입니다.')
 
     def test_rejects(self):
         missing = "00000000-0000-0000-0000-000000000000"
@@ -71,10 +87,12 @@ class ReportTest(unittest.TestCase):
 
     def test_sixth_report_in_a_minute_is_blocked_per_address(self):
         one, two = {"CF-Connecting-IP": "192.0.2.1"}, {"CF-Connecting-IP": "192.0.2.2"}
-        self.assertEqual([self.post(one)[0] for _ in range(5)], [201] * 5)
-        self.assertEqual(self.post(one), (429, "TOO_MANY_REPORTS"))
-        self.assertEqual(self.post(two)[0], 201)
-        with patch.object(rate_limit, "WINDOW", dt.timedelta(0)):
+        with patch('routers.reports.time.monotonic', return_value=1000):
+            self.assertEqual([self.post(one)[0] for _ in range(5)], [201] * 5)
+            self.assertEqual(self.post(one), (429, "TOO_MANY_REPORTS"))
+            # 직접 요청에서 전달 헤더만 바꿔 횟수 제한을 우회할 수 없다.
+            self.assertEqual(self.post(two), (429, "TOO_MANY_REPORTS"))
+        with patch('routers.reports.time.monotonic', return_value=1061):
             self.assertEqual(self.post(one)[0], 201)
 
 

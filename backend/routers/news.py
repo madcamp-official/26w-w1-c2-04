@@ -5,8 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from db import get_db
-from news_locations import public_locations
-from korea_regions import KOREA_REGIONS
+from news_locations import BY_ID, LOCATIONS, public_locations
 from schemas import NewsArticle, NewsPage
 
 
@@ -17,85 +16,96 @@ router = APIRouter(
 
 KST = timezone(timedelta(hours=9))
 
-REGION_CODES = {
-    region[0] for region in KOREA_REGIONS
-}
-
 ARTICLE_DATE = """
-    COALESCE(
-        a.published_at,
-        a.observed_at,
-        a.collected_at
-    )
+    COALESCE(a.published_at, a.observed_at, a.collected_at)
 """
 
 ARTICLE_SELECT = """
-    SELECT a.*,
-        COALESCE((
-            SELECT jsonb_agg(
-                to_jsonb(l) - 'article_id'
-                ORDER BY l.location_id
-            )
-            FROM newsmap_app.article_locations l
-            WHERE l.article_id = a.id
-        ), '[]'::jsonb) AS locations
+    SELECT a.*, COALESCE((
+        SELECT jsonb_agg(
+            to_jsonb(l) - 'article_id'
+            ORDER BY l.location_id
+        )
+        FROM newsmap_app.article_locations l
+        WHERE l.article_id = a.id
+    ), '[]'::jsonb) AS locations
     FROM newsmap_app.news_articles a
 """
 
 
-def date_filter(selected_date: date | None):
+def date_filter(selected_date):
 
     today = datetime.now(KST).date()
     earliest = today - timedelta(days=29)
 
-    if selected_date is None:
+    if (
+        selected_date is not None
+        and not earliest <= selected_date <= today
+    ):
+        raise HTTPException(
+            422,
+            "최근 30일 이내의 날짜를 선택하세요."
+        )
 
-        start_day = earliest
-        end_day = today + timedelta(days=1)
-
-    else:
-
-        if not earliest <= selected_date <= today:
-            raise HTTPException(
-                422,
-                "최근 30일 이내의 날짜를 선택하세요."
-            )
-
-        start_day = selected_date
-        end_day = selected_date + timedelta(days=1)
+    start = selected_date or earliest
+    end = (selected_date or today) + timedelta(days=1)
 
     return (
-        datetime.combine(start_day, time.min, KST),
-        datetime.combine(end_day, time.min, KST)
+        datetime.combine(start, time.min, KST),
+        datetime.combine(end, time.min, KST)
     )
 
 
-# 전체 지원 지역 목록
+def region_column(code):
+
+    loc = BY_ID.get(code)
+
+    if (
+        not loc
+        or loc.country_code != "KR"
+        or loc.kind not in ("admin1", "admin2")
+    ):
+        raise HTTPException(
+            422,
+            "유효하지 않은 국내 지역 코드입니다."
+        )
+
+    if loc.kind == "admin1":
+        return "l.admin1_code"
+
+    return "l.location_id"
+
+
+def region_data(loc):
+
+    return {
+        "region_code": loc.id,
+        "region_name": loc.name,
+        "country_code": loc.country_code,
+        "admin1_code": loc.admin1_code,
+        "admin2_code": loc.admin2_code,
+        "parent_id": loc.parent_id,
+        "latitude": loc.latitude,
+        "longitude": loc.longitude
+    }
+
+
 @router.get("/locations")
 def locations():
 
     return public_locations()
 
 
-# 대한민국 17개 시·도 목록
 @router.get("/regions")
 def korea_regions():
 
     return [
-        {
-            "region_code": code,
-            "region_name": name,
-            "country_code": "KR",
-            "latitude": lat,
-            "longitude": lon
-        }
-
-        for code, name, lat, lon, aliases
-        in KOREA_REGIONS
+        region_data(loc)
+        for loc in LOCATIONS
+        if loc.kind == "admin1"
     ]
 
 
-# 뉴스 목록 조회
 @router.get("", response_model=NewsPage)
 def list_news(
 
@@ -112,12 +122,17 @@ def list_news(
     ] = None,
 
     region_code: Annotated[
-        str | None, Query(pattern="^KR-[0-9]{2}$")
+        str | None,
+        Query(pattern="^KR-(?:[0-9]{2}|[0-9]{5})$")
     ] = None,
 
     category: Annotated[
         str | None, Query(max_length=100)
     ] = None,
+
+    place_status: Literal[
+        "resolved", "unresolved"
+    ] | None = None,
 
     west: Annotated[
         float | None, Query(ge=-180, le=180)
@@ -143,7 +158,7 @@ def list_news(
         int, Query(ge=0, le=100000)
     ] = 0,
 
-    db=Depends(get_db),
+    db=Depends(get_db)
 ):
 
     start, end = date_filter(selected_date)
@@ -158,36 +173,49 @@ def list_news(
     loc_clauses = []
     loc_params = []
 
+    if category is not None:
+        clauses.append("a.category = %s")
+        params.append(category)
+
+    if place_status is not None:
+        clauses.append("a.place_status = %s")
+        params.append(place_status)
+
     if country_code is not None:
         loc_clauses.append("l.country_code = %s")
         loc_params.append(country_code)
 
     if location_id is not None:
-        loc_clauses.append("l.location_id = %s")
-        loc_params.append(location_id)
+
+        loc = BY_ID.get(location_id)
+
+        if loc and loc.kind == "country":
+            column = "l.country_code"
+            value = loc.country_code
+
+        elif loc and loc.kind == "admin1":
+            column = "l.admin1_code"
+            value = loc.id
+
+        else:
+            column = "l.location_id"
+            value = location_id
+
+        loc_clauses.append(f"{column} = %s")
+        loc_params.append(value)
 
     if region_code is not None:
 
-        if region_code not in REGION_CODES:
-            raise HTTPException(
-                422, "유효하지 않은 국내 지역 코드입니다."
-            )
-
         if country_code not in (None, "KR"):
-            raise HTTPException(
-                422, "국내 지역 코드는 대한민국에만 사용 가능합니다."
-            )
+            raise HTTPException(422, "국내 지역 코드입니다.")
 
-        loc_clauses.append("l.country_code = 'KR'")
-        loc_clauses.append("l.admin1_code = %s")
+        loc_clauses.extend([
+            "l.country_code = 'KR'",
+            f"{region_column(region_code)} = %s"
+        ])
 
         loc_params.append(region_code)
 
-    if category is not None:
-        clauses.append("a.category = %s")
-        params.append(category)
-
-    # 지도 화면 범위 필터
     bounds = (west, south, east, north)
 
     if any(value is not None for value in bounds):
@@ -197,7 +225,8 @@ def list_news(
             or south > north
         ):
             raise HTTPException(
-                422, "유효한 지도 범위를 지정하세요."
+                422,
+                "유효한 지도 범위를 지정하세요."
             )
 
         loc_clauses.append(
@@ -249,7 +278,6 @@ def list_news(
     }
 
 
-# 국가별 또는 국내 시·도별 기사 수 집계
 @router.get("/summary")
 def summary(
 
@@ -262,101 +290,153 @@ def summary(
     ] = None,
 
     group_by: Literal[
-        "country", "admin1"
+        "country", "admin1", "admin2"
     ] = "country",
+
+    region_code: Annotated[
+        str | None,
+        Query(pattern="^KR-(?:[0-9]{2}|[0-9]{5})$")
+    ] = None,
 
     category: Annotated[
         str | None, Query(max_length=100)
     ] = None,
 
-    db=Depends(get_db),
+    include_zero: bool | None = None,
+
+    db=Depends(get_db)
 ):
 
     start, end = date_filter(selected_date)
 
-    where = (
-        f"{ARTICLE_DATE} >= %s "
-        f"AND {ARTICLE_DATE} < %s"
-    )
+    where = [
+        f"{ARTICLE_DATE} >= %s",
+        f"{ARTICLE_DATE} < %s"
+    ]
 
     params = [start, end]
 
     if category is not None:
-        where += " AND a.category = %s"
+        where.append("a.category = %s")
         params.append(category)
 
-    # 국내 시·도별 집계
-    if group_by == "admin1":
+    if country_code is not None:
+        where.append("l.country_code = %s")
+        params.append(country_code)
+
+    if group_by != "country":
 
         if country_code not in (None, "KR"):
             raise HTTPException(
-                422, "국내 지역 집계는 대한민국만 지원합니다."
+                422,
+                "국내 지역 집계는 대한민국만 지원합니다."
             )
 
-        rows = db.execute("""
-            SELECT
-                l.admin1_code AS region_code,
-                COUNT(DISTINCT a.id) AS article_count
+        where.append("l.country_code = 'KR'")
 
-            FROM newsmap_app.article_locations l
+    if region_code is not None:
 
-            JOIN newsmap_app.news_articles a
-                ON a.id = l.article_id
+        if country_code not in (None, "KR"):
+            raise HTTPException(422, "국내 지역 코드입니다.")
 
-            WHERE l.country_code = 'KR'
-              AND l.admin1_code IS NOT NULL
-              AND """ + where + """
+        where.extend([
+            "l.country_code = 'KR'",
+            f"{region_column(region_code)} = %s"
+        ])
 
-            GROUP BY l.admin1_code
-        """, params).fetchall()
+        params.append(region_code)
 
-        counts = {
-            row["region_code"]: row["article_count"]
-            for row in rows
-        }
+    if group_by == "country":
 
-        # 기사가 없는 지역도 0으로 반환
-        return [
-            {
-                "region_code": code,
-                "region_name": name,
-                "country_code": "KR",
-                "latitude": lat,
-                "longitude": lon,
-                "article_count": counts.get(code, 0)
-            }
+        column = "l.country_code"
+        key = "country_code"
 
-            for code, name, lat, lon, aliases
-            in KOREA_REGIONS
-        ]
+    elif group_by == "admin1":
 
-    # 국가별 집계
-    if country_code is not None:
-        where += " AND l.country_code = %s"
-        params.append(country_code)
+        column = "l.admin1_code"
+        key = "region_code"
 
-    return db.execute("""
+        where.append(
+            "l.admin1_code IS NOT NULL"
+        )
+
+    else:
+
+        column = "l.location_id"
+        key = "region_code"
+
+        where.append(
+            "l.location_kind = 'admin2'"
+        )
+
+    rows = db.execute(
+        f"""
         SELECT
-            l.country_code,
+            {column} AS {key},
             COUNT(DISTINCT a.id) AS article_count
-
         FROM newsmap_app.article_locations l
-
         JOIN newsmap_app.news_articles a
             ON a.id = l.article_id
+        WHERE
+        """
+        + " AND ".join(where)
+        + f"""
+        GROUP BY {column}
+        ORDER BY article_count DESC, {column}
+        """,
+        params
+    ).fetchall()
 
-        WHERE """ + where + """
+    if group_by == "country":
+        return rows
 
-        GROUP BY l.country_code
+    counts = {
+        row["region_code"]: row["article_count"]
+        for row in rows
+    }
 
-        ORDER BY
-            article_count DESC,
-            l.country_code
+    show_zero = (
+        group_by == "admin1"
+        if include_zero is None
+        else include_zero
+    )
 
-    """, params).fetchall()
+    result = []
+
+    for loc in LOCATIONS:
+
+        if (
+            loc.kind != group_by
+            or loc.country_code != "KR"
+        ):
+            continue
+
+        if region_code:
+
+            if group_by == "admin1":
+
+                if loc.id != BY_ID[region_code].admin1_code:
+                    continue
+
+            elif region_code not in (
+                loc.admin1_code,
+                loc.admin2_code
+            ):
+                continue
+
+        count = counts.get(loc.id, 0)
+
+        # 기사 1건 이상이면 모두 표시
+        if count > 0 or show_zero:
+
+            result.append({
+                **region_data(loc),
+                "article_count": count
+            })
+
+    return result
 
 
-# 뉴스 상세 조회
 @router.get("/{article_id}", response_model=NewsArticle)
 def detail(article_id: UUID, db=Depends(get_db)):
 
@@ -367,7 +447,8 @@ def detail(article_id: UUID, db=Depends(get_db)):
 
     if row is None:
         raise HTTPException(
-            404, "기사를 찾을 수 없습니다."
+            404,
+            "기사를 찾을 수 없습니다."
         )
 
     return row

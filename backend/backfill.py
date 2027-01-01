@@ -1,109 +1,83 @@
 import argparse
 import time
 
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
-
-import httpx
-
+from db import init_db
+from gdelt_scheduler import (
+    pending_archives,
+    REQUEST_GAP_SECONDS
+)
 from gkg_archive import collect_archive
 
 
-KST = ZoneInfo("Asia/Seoul")
+def backfill(days, max_files):
 
+    candidates = pending_archives(days)
 
-def backfill(days=30, hours=(12,), limit=100):
-    now = datetime.now(KST)
-    today = now.date()
+    selected = candidates[:max_files]
+
+    print(f"Pending archives: {len(candidates)}")
 
     total_inserted = 0
     total_duplicates = 0
+    completed = 0
 
-    timestamps = []
-
-    for offset in range(days - 1, -1, -1):
-        target_date = today - timedelta(days=offset)
-
-        for hour in hours:
-            target = datetime(
-                target_date.year,
-                target_date.month,
-                target_date.day,
-                hour,
-                0,
-                tzinfo=KST
-            )
-
-            # 아직 생성되지 않았을 가능성이 있는 파일 제외
-            if target > now - timedelta(minutes=30):
-                continue
-
-            timestamp = target.astimezone(
-                timezone.utc
-            ).strftime("%Y%m%d%H%M%S")
-
-            timestamps.append((target, timestamp))
-
-    for index, (target, timestamp) in enumerate(timestamps):
+    for index, timestamp in enumerate(selected, 1):
 
         print(
-            f"\n[{index + 1}/{len(timestamps)}] "
-            f"{target.strftime('%Y-%m-%d %H:%M')} KST"
+            f"[{index}/{len(selected)}] {timestamp}",
+            flush=True
         )
 
-        try:
-            result = collect_archive(timestamp, limit)
+        result = collect_archive(timestamp)
 
+        print(result, flush=True)
+
+        if result["status"] in (
+            "rate_limited", "busy"
+        ):
+            break
+
+        if result["status"] == "ok":
+
+            completed += 1
             total_inserted += result["inserted"]
             total_duplicates += result["duplicates"]
 
-            print(result)
+        if index < len(selected):
 
-        except httpx.HTTPStatusError as error:
-            status = error.response.status_code
+            time.sleep(REQUEST_GAP_SECONDS)
 
-            if status == 429:
-                print("Rate limit reached. Stopping.")
-                break
-
-            if status == 404:
-                print("Archive not found. Skipping.")
-            else:
-                print(f"HTTP error: {error}")
-                break
-
-        except Exception as error:
-            print(f"Collection failed: {error}")
-            break
-
-        if index < len(timestamps) - 1:
-            time.sleep(10)
-
-    print("\n===== Collection Result =====")
-    print(f"Inserted: {total_inserted}")
-    print(f"Duplicates: {total_duplicates}")
+    print({
+        "completed": completed,
+        "inserted": total_inserted,
+        "duplicates": total_duplicates
+    })
 
 
 if __name__ == "__main__":
+
     parser = argparse.ArgumentParser()
 
-    parser.add_argument("--days", type=int, default=30)
-    parser.add_argument("--hours", nargs="+", type=int, default=[12])
-    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=30
+    )
+
+    parser.add_argument(
+        "--max-files",
+        type=int,
+        default=96
+    )
 
     args = parser.parse_args()
 
     if not 1 <= args.days <= 30:
         parser.error("--days must be between 1 and 30")
 
-    if any(hour < 0 or hour > 23 for hour in args.hours):
-        parser.error("--hours must be between 0 and 23")
+    if args.max_files <= 0:
+        parser.error("--max-files must be positive")
 
-    if args.limit <= 0:
-        parser.error("--limit must be positive")
+    init_db()
 
-    backfill(
-        args.days,
-        sorted(set(args.hours)),
-        args.limit
-    )
+    backfill(args.days, args.max_files)

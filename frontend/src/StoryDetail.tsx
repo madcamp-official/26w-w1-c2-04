@@ -3,6 +3,7 @@ import { apiPath } from './api'
 import type { Article, StoryDetailData } from './api'
 import { formatTime, placeText } from './format'
 import Notice from './Notice'
+import ReportForm from './ReportForm'
 import { useApi } from './useApi'
 
 interface Props {
@@ -62,6 +63,7 @@ function NextArticles({ path, cursor }: { path: string; cursor: string }) {
 }
 
 function ArticleItem({ article }: { article: Article }) {
+  const [reporting, setReporting] = useState(false)
   return (
     <li>
       <a href={article.url} target="_blank" rel="noreferrer">
@@ -70,6 +72,10 @@ function ArticleItem({ article }: { article: Article }) {
       <span>
         {article.outlet_name} · {formatTime(article.seen_at)} 수집
       </span>
+      <button className="link" aria-expanded={reporting} onClick={() => setReporting(!reporting)}>
+        {reporting ? '신고 닫기' : '위치 신고'}
+      </button>
+      {reporting && <ReportForm article={article} />}
     </li>
   )
 }

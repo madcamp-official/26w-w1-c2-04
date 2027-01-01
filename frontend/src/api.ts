@@ -86,6 +86,12 @@ export interface SearchItem {
   matched_title: string
 }
 
+export interface PlaceMatch {
+  place: Place
+  display_name: string // 상위 지역을 붙인 이름
+  matched_alias: string | null
+}
+
 /** 지역 목록, 장소 미확정, 검색은 items의 내용만 다르고 모양이 같다. */
 export interface ListData<Item> {
   total_count: number

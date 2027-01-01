@@ -106,7 +106,7 @@ CREATE TABLE users (
 
 ## 배포 결과물
 
-- **서비스 URL:**
+- **서비스 URL:** https://newsmap.madcamp-kaist.org
 - **시연 영상:** (선택)
 
 ### 실행 방법
@@ -136,6 +136,40 @@ npm run dev
 
 지금은 DB 없이 `backend/app/fake_data.py`의 가짜 사건 20개를 보여 줍니다.
 DB가 준비되면 `backend/app/repository.py`의 함수 안쪽만 조회로 바꿉니다.
+
+### 배포용 실행
+
+화면을 먼저 빌드하면 API 서버가 화면까지 같은 주소에서 보냅니다. 서버 하나만 실행하면 됩니다.
+
+```powershell
+cd frontend
+npm ci
+npm run build
+cd ../backend
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- 화면과 API: http://localhost:8000
+- 리눅스에서는 `.venv\Scripts\python` 대신 `.venv/bin/python`을 씁니다.
+- 화면 코드를 고치면 다시 빌드하고, 서버 코드를 고치면 서버를 다시 켭니다.
+- 신고 횟수 제한이 메모리에 있으므로 `--workers`로 프로세스를 늘리지 않습니다.
+
+### 다시 배포하기
+
+캠프 VM의 `~/news-map`에 코드와 빌드한 화면을 올리고, `news-map` 서비스(systemd)로 실행합니다. 공개 주소는 Cloudflare 터널이 VM의 8000번으로 이어 줍니다.
+
+VPN을 켜고 레포 폴더에서 실행합니다. `news-map`은 각자 `~/.ssh/config`에 등록한 VM의 이름입니다.
+
+```powershell
+npm --prefix frontend run build
+ssh news-map "rm -rf ~/news-map/backend/app ~/news-map/frontend/dist"
+scp -r backend/app news-map:news-map/backend/
+scp -r frontend/dist news-map:news-map/frontend/
+ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r app/requirements.txt && sudo systemctl restart news-map"
+```
+
+- 상태: `ssh news-map "systemctl status news-map"`
+- 기록: `ssh news-map "journalctl -u news-map -n 50"`
 
 ### 지도 자료 출처
 

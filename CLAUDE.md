@@ -60,10 +60,9 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 1. 팀원과 DB 표, 장소 번호를 맞춘다. 지금 번호(국내 `KR-행정구역코드`, 나라 `US`, 도시 `JP-TOKYO`)는 아직 합의하지 않은 임시 규칙이다. 바꿀 때는 `places.json`, `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트를 함께 고친다.
 2. 두 백엔드를 합친다. `backend/app`은 `app.main:app`, `feat/backend-init`은 `main:app`으로 따로 실행된다. 파일은 겹치지 않는다. `backend/app/requirements.txt`와 `backend/requirements.txt`도 하나로 합친다.
-3. 가짜 데이터로 첫 배포를 한다. 배포에서는 화면과 API를 같은 주소에서 제공한다(`npm run build` 결과는 `frontend/dist`).
-4. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 사건 번호와 기사 UUID의 모양, 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다.
-5. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
-6. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
-7. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
+3. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 사건 번호와 기사 UUID의 모양, 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다.
+4. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
+5. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
+6. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
 
 서버를 여러 프로세스로 띄우면 `rate_limit.py`의 신고 제한이 프로세스마다 따로 센다.

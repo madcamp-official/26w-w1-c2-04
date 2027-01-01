@@ -128,6 +128,31 @@ def load_story_countries(story_id: int, start: datetime, end: datetime) -> list[
     return [row["country_code"] for row in rows]
 
 
+def load_country_pairs(
+    start: datetime, end: datetime, category: Category | None, limit: int
+) -> list[tuple[str, str, int]]:
+    """같은 사건에 함께 나온 두 나라와 그런 사건의 수. 많은 짝부터."""
+    rows = _fetch(
+        f"""
+        WITH mentioned AS (
+            SELECT DISTINCT a.story_id, l.country_code
+            FROM newsmap_app.news_articles a
+            JOIN newsmap_app.stories s ON s.id = a.story_id
+            JOIN newsmap_app.article_locations l ON l.article_id = a.id
+            WHERE {SEEN_AT} >= %s AND {SEEN_AT} < %s AND (%s::text IS NULL OR s.category = %s)
+        )
+        SELECT x.country_code AS one, y.country_code AS other, COUNT(*) AS stories
+        FROM mentioned x
+        JOIN mentioned y ON y.story_id = x.story_id AND x.country_code < y.country_code
+        GROUP BY one, other
+        ORDER BY stories DESC, one, other
+        LIMIT %s
+        """,
+        (start, end, category, category, limit),
+    )
+    return [(row["one"], row["other"], row["stories"]) for row in rows]
+
+
 def count_by_day(start: datetime, end: datetime) -> dict[date, tuple[int, int]]:
     """한국 날짜별 (사건 수, 기사 수)."""
     rows = _fetch(

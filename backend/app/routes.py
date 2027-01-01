@@ -14,6 +14,7 @@ from .repository import Period
 from .schemas import (
     ApiResponse,
     Category,
+    CountryLinksData,
     DateCount,
     DatesData,
     MapData,
@@ -103,6 +104,15 @@ def get_map(
             places=repository.get_map_places(level, day.period, category),
         )
     )
+
+
+@router.get("/links")
+def get_country_links(
+    day: Day, category: Category | None = None
+) -> ApiResponse[CountryLinksData]:
+    """같은 사건에 함께 나온 나라의 짝. 지도에서 포물선으로 잇는다."""
+    links = repository.get_country_links(day.period, category)
+    return ApiResponse(data=CountryLinksData(**day.as_response(), items=links))
 
 
 @router.get("/dates")
@@ -215,7 +225,7 @@ def get_story(
 def get_story_countries(
     id: Annotated[str, Path(pattern="^[0-9]+$")], day: Day
 ) -> ApiResponse[StoryCountriesData]:
-    """사건의 기사에 나온 나라들. 지도에서 점선으로 잇는다."""
+    """사건의 기사에 나온 나라들. 지도에서 포물선으로 잇는다."""
     countries = repository.get_story_countries(id, day.period)
     if countries is None:
         raise ApiError(404, "NOT_FOUND", "사건을 찾을 수 없습니다.")

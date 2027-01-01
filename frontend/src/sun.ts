@@ -1,3 +1,4 @@
+import { addProtocol } from 'maplibre-gl'
 import type { LightSpecification, Map as MapLibreMap, RasterTileSource } from 'maplibre-gl'
 
 const RAD = Math.PI / 180
@@ -81,11 +82,11 @@ function paintNight(date: Date, [r, g, b, opacity]: number[], fullAt: number) {
   return canvas
 }
 
-/** 밤의 그늘. 태양이 18도 아래로 내려가면(천문박명의 끝) 완전한 밤이다. */
-export const nightShade = (date: Date) => paintNight(date, [6, 11, 32, 205], 18)
-
-/** 밤의 그늘 위에 도시 불빛을 켠다. 불빛은 해가 지고 6도 내려갈 때까지(시민박명) 차례로 켜진다. */
-function nightWithLights(date: Date, lights: HTMLImageElement) {
+/**
+ * 밤의 그늘 위에 도시 불빛을 켠 세계지도 그림.
+ * 그늘은 태양이 18도 아래로 내려가면(천문박명의 끝) 가장 진하고, 불빛은 6도 아래(시민박명)면 다 켜진다.
+ */
+function paintNightWithLights(date: Date, lights: HTMLImageElement) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = lights.width
   const context = canvas.getContext('2d')!
@@ -94,9 +95,21 @@ function nightWithLights(date: Date, lights: HTMLImageElement) {
   context.globalCompositeOperation = 'destination-in' // 밤인 곳의 불빛만 남긴다
   draw(paintNight(date, [0, 0, 0, 255], 6))
   context.globalCompositeOperation = 'destination-over' // 그늘은 불빛 아래에 깐다
-  draw(nightShade(date))
-  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
+  draw(paintNight(date, [5, 8, 34, 215], 18))
+  return canvas
 }
+
+const lights = new Image()
+lights.src = '/city-lights.webp'
+
+// 지도가 'night://'로 시작하는 그림을 찾으면 지금 시각의 밤을 그려 준다.
+addProtocol('night', async () => {
+  await lights.decode()
+  return { data: await createImageBitmap(paintNightWithLights(new Date(), lights)) }
+})
+
+/** 밤 그림의 주소. 뒤의 숫자가 달라져야 지도가 새로 그린다. */
+export const nightUrl = () => `night://${Date.now()}`
 
 /** 대기의 빛나는 테두리도 태양 쪽이 밝도록, 태양의 방향을 MapLibre의 각도로 바꾼다. */
 function sunLight(date: Date): LightSpecification {
@@ -109,26 +122,10 @@ function sunLight(date: Date): LightSpecification {
 
 /** 낮과 밤을 지금 시각에 맞추고 1분마다 다시 그린다. 그만둘 때 부를 함수를 돌려준다. */
 export function startDayNight(map: MapLibreMap) {
-  const lights = new Image()
-  let stopped = false
-  let url = ''
-
-  const update = async () => {
-    const now = new Date()
-    map.setLight(sunLight(now))
-    const image = await nightWithLights(now, lights)
-    if (stopped || !image) return
-    URL.revokeObjectURL(url) // 지난 그림은 버린다
-    url = URL.createObjectURL(image)
-    map.getSource<RasterTileSource>('night')?.setTiles([url])
-  }
-
-  lights.onload = update
-  lights.src = '/city-lights.webp'
-  const timer = setInterval(() => lights.complete && update(), 60_000)
-  return () => {
-    stopped = true
-    clearInterval(timer)
-    URL.revokeObjectURL(url)
-  }
+  map.setLight(sunLight(new Date()))
+  const timer = setInterval(() => {
+    map.setLight(sunLight(new Date()))
+    map.getSource<RasterTileSource>('night')?.setTiles([nightUrl()])
+  }, 60_000)
+  return () => clearInterval(timer)
 }

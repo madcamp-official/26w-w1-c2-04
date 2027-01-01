@@ -15,6 +15,7 @@ from .queries import StoryRow
 from .schemas import (
     Article,
     Category,
+    CountryLink,
     CoverageStatus,
     MapLevel,
     MapPlace,
@@ -27,6 +28,7 @@ from .schemas import (
     TopStory,
 )
 
+MAX_LINKS = 15  # 지도에 선이 너무 많아지지 않게 한다
 FILES_PER_DAY = 96  # GDELT는 15분마다 파일을 하나씩 낸다
 
 
@@ -203,6 +205,16 @@ def get_story_countries(story_id: str, period: Period) -> list[Place] | None:
         main = PLACES[story.place_id].country_code
         codes = [main, *(code for code in codes if code != main)]
     return [place for code in codes if (place := get_place(code))]
+
+
+def get_country_links(period: Period, category: Category | None) -> list[CountryLink]:
+    """하루 동안 같은 사건에 가장 많이 함께 나온 나라의 짝."""
+    pairs = queries.load_country_pairs(period.start, period.end, category, MAX_LINKS)
+    return [
+        CountryLink(places=(get_place(one), get_place(other)), story_count=count)
+        for one, other, count in pairs
+        if one in PLACES and other in PLACES
+    ]
 
 
 def search_stories(

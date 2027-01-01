@@ -122,6 +122,16 @@ export interface StoryCountriesData {
   items: Place[]
 }
 
+/** 같은 사건에 함께 나온 두 나라 */
+export interface CountryLink {
+  places: [Place, Place]
+  story_count: number
+}
+
+export interface CountryLinksData {
+  items: CountryLink[]
+}
+
 // 모든 응답은 이 모양으로 감싸져 온다.
 type ApiResponse<T> =
   | { success: true; data: T; error: null }

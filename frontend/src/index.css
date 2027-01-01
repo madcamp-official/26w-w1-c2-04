@@ -1,7 +1,19 @@
+:root {
+  color-scheme: dark;
+  --bg: #040a17;
+  --panel: rgb(9 21 40 / 88%);
+  --line: rgb(125 180 215 / 26%);
+  --text: #eef5fb;
+  --muted: #9db1c5;
+  --accent: #2ee6d6;
+  --accent-bg: rgb(46 230 214 / 18%);
+}
+
 body {
   margin: 0;
+  background: var(--bg);
   font-family: 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
-  color: #1f2933;
+  color: var(--text);
 }
 
 select,
@@ -9,10 +21,10 @@ button,
 input,
 textarea {
   box-sizing: border-box;
-  border: 1px solid #b3bcc2;
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   padding: 6px 10px;
-  background: #fff;
+  background: #0d1d35;
   color: inherit;
   font: inherit;
   font-size: 14px;
@@ -20,6 +32,15 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* 머리말 */
@@ -34,25 +55,54 @@ header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid #d5dbe0;
+  gap: 0 20px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, #06142a, var(--bg));
 }
 
 h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  font-size: 20px;
+  font-size: 21px;
+}
+
+h1 img {
+  width: 32px;
+}
+
+nav button {
+  padding: 16px 12px 13px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+nav button:hover,
+nav button[aria-pressed='true'] {
+  color: var(--text);
+}
+
+nav button[aria-pressed='true'] {
+  border-color: var(--accent);
+  font-weight: 700;
 }
 
 header form {
   display: flex;
-  gap: 4px;
+  gap: 6px;
+  margin: 8px 0;
 }
 
 header p {
-  margin: 0;
+  margin: 0 0 0 auto;
   font-size: 14px;
-  color: #52606d;
+  color: var(--muted);
 }
 
 /* 지도와 옆 칸. 머리말을 뺀 나머지 높이를 모두 쓴다. */
@@ -72,246 +122,337 @@ main {
 
 .map {
   height: 100%;
+  background: var(--bg);
 }
 
-/* 지도 위에 띄운 네모 상자. 분류는 위쪽, 날짜는 아래쪽에 둔다. */
-
-.map-box {
-  position: absolute;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  box-sizing: border-box;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 1px 6px rgb(0 0 0 / 30%);
-}
-
-.map-box button {
-  border: 0;
-}
-
-.categories {
-  top: 10px;
-  left: 10px;
-  max-width: calc(100% - 64px); /* 오른쪽 위의 확대 단추를 가리지 않는다 */
-}
-
-.dates {
-  bottom: 36px; /* 지도 자료의 출처를 가리지 않는다 */
-  left: 50%;
-  width: max-content;
-  max-width: calc(100% - 20px);
-  transform: translateX(-50%);
-}
-
-.dates small {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-@media (max-width: 720px) {
-  .dates button {
-    padding: 3px 6px;
-    font-size: 12px;
-  }
-
-  .dates small {
-    font-size: 11px;
-  }
-}
-
-.map-box button[aria-pressed='true'] {
-  background: #c2410c;
-  color: #fff;
-  font-weight: 700;
-}
-
-aside {
-  box-sizing: border-box;
-  width: 360px;
-  overflow-y: auto;
-  padding: 0 16px 16px;
-  border-left: 1px solid #d5dbe0;
-}
-
-/* 좁은 화면에서는 옆 칸을 지도 아래에 둔다. */
-@media (max-width: 720px) {
-  main {
-    flex-direction: column;
-  }
-
-  aside {
-    width: 100%;
-    height: 55%;
-    border-top: 1px solid #d5dbe0;
-    border-left: 0;
-  }
-}
-
-/* 국기 */
-
-.flag {
-  width: 20px;
-  height: 15px;
-  box-shadow: 0 0 1px #1f2933; /* 흰 국기도 가장자리가 보이게 */
-  vertical-align: -2px;
-}
-
-.countries {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 14px;
-}
-
-/* 지도의 원 */
-
-.dot {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #c2410c;
-  color: #fff;
-  font-weight: 700;
-}
-
-/* 더 자세한 위치를 모르는 사건을 모은 원 */
-.dot.fallback {
-  border: 3px dashed #c2410c;
-  background: #fff;
-  color: #9a3412;
-}
-
-.dot.selected,
-.dot:focus-visible {
-  outline: 3px solid #1f2933;
-}
-
-.dot span,
-.pin span {
-  position: absolute;
-  top: 100%;
-  color: #1f2933;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 4px #fff, 0 0 4px #fff;
-}
-
-/* 지구본 위에 떠 있는 핀 */
-
-.globe {
-  background: #04070f;
-}
-
-.sky {
+.sky,
+.links {
   position: absolute;
   width: 100%;
   height: 100%;
 }
 
-/* 지구 뒤쪽에 있는 핀은 숨긴다. */
-.globe .maplibregl-marker-covered {
-  visibility: hidden;
+.links {
+  top: 0;
+  left: 0;
+  pointer-events: none; /* 마우스는 아래의 지도가 받는다 */
 }
 
-.pin {
-  padding-bottom: 12px; /* 땅에서 떠 있는 높이 */
-}
+/* 지도 위에 띄운 상자들 */
 
-/* 땅에 비친 그림자 */
-.pin::after {
-  content: '';
-  position: absolute;
-  bottom: -3px;
-  left: calc(50% - 8px);
-  width: 16px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgb(31 41 51 / 45%);
-  transition: transform 0.25s;
-}
-
-.pin .dot {
-  position: relative;
-  z-index: 1;
-  margin-bottom: 21%; /* 둥근 머리 아래로 나온 뾰족한 끝의 길이 */
-  border: 0;
-  outline: 0;
-  background: none;
-  color: #9a3412;
-  transition: transform 0.25s cubic-bezier(0.3, 1.8, 0.6, 1); /* 살짝 넘쳤다가 돌아온다 */
-}
-
-/* 한 모서리만 뾰족한 원을 45도 돌려 핀 모양을 만든다. */
-.pin .dot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: 50% 50% 0;
-  /* 가운데 흰 원에 사건 수를 적는다. */
-  background:
-    radial-gradient(circle, #fff 44%, transparent 46%),
-    radial-gradient(circle at 25% 25%, #ff8a5c, #dc4a14 50%, #a8320a);
-  transform: rotate(45deg);
-}
-
-.pin .dot.fallback::before {
+.map-box {
+  display: flex;
+  flex-wrap: wrap;
   box-sizing: border-box;
-  border: 3px dashed #c2410c;
-  background: #fff;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 45%);
 }
 
-.pin .dot.selected::before,
-.pin .dot:focus-visible::before {
-  outline: 3px solid #1f2933;
+.map-box button {
+  border-color: transparent;
+  background: none;
 }
 
-.pin span {
+.map-box button:hover {
+  background: rgb(255 255 255 / 8%);
+}
+
+.map-box button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  font-weight: 700;
+}
+
+.map-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+
+/* 켜고 끄는 단추. 오른쪽 동그라미가 켜지면 오른쪽으로 간다. */
+.switch::after {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 8px;
+  border: 2px solid var(--muted);
+  border-right-width: 16px;
+  border-radius: 16px;
+  background: var(--text);
+  vertical-align: -4px;
+}
+
+.switch[aria-checked='true']::after {
+  border-color: var(--accent);
+  border-right-width: 2px;
+  border-left-width: 16px;
+}
+
+.dates {
+  position: absolute;
+  bottom: 36px; /* 지도 자료의 출처를 가리지 않는다 */
   left: 50%;
-  margin-top: 4px;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 20px);
   transform: translateX(-50%);
 }
 
-/* 마우스를 올리면 살짝 떠오르고 그림자가 작아진다. */
-.pin:hover .dot {
-  transform: translateY(-5px) scale(1.06);
+.dates button {
+  border-color: var(--line);
 }
 
-.pin:hover::after {
-  transform: scale(0.75);
+.dates small {
+  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.legend {
+  position: absolute;
+  bottom: 36px;
+  left: 12px;
+  gap: 20px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.legend h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.legend ul {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+.legend p {
+  margin: 4px 0;
+}
+
+.legend .day,
+.legend .night {
+  display: inline-block;
+  width: 24px;
+  height: 14px;
+  margin-right: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: linear-gradient(135deg, #2f6fa8, #5d8a55);
+  vertical-align: -3px;
+}
+
+.legend .night {
+  background:
+    radial-gradient(circle at 30% 60%, #ffc55e 1px, transparent 2px),
+    radial-gradient(circle at 70% 35%, #ffc55e 1px, transparent 2px), #0a1230;
+}
+
+/* 지도의 확대 단추와 출처 */
+
+.map .maplibregl-ctrl-bottom-left {
+  bottom: 128px; /* 범례 위 */
+  left: 2px;
+}
+
+.map .maplibregl-ctrl-group {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.map .maplibregl-ctrl-group button + button {
+  border-top-color: var(--line);
+}
+
+.map .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+
+.map .maplibregl-ctrl-attrib.maplibregl-ctrl {
+  background-color: var(--panel);
+  color: var(--muted);
+}
+
+.map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+
+.map .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+/* 지도의 점 */
+
+.dot,
+.sample {
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    #fff 0 14%,
+    var(--accent) 20% 30%,
+    rgb(46 230 214 / 22%) 34% 56%,
+    rgb(46 230 214 / 70%) 58% 62%,
+    rgb(46 230 214 / 10%) 64%
+  );
+}
+
+.dot {
+  padding: 0;
+}
+
+/* 펄스: 물결 두 개가 번갈아 밖으로 퍼지고, 그에 맞춰 점의 빛이 세졌다 약해진다. */
+.dot {
+  animation: beat 2.4s ease-in-out infinite;
+}
+
+.dot::before,
+.dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  animation: ripple 2.4s ease-out infinite;
+  pointer-events: none;
+}
+
+.dot::after {
+  animation-delay: -1.2s;
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@keyframes beat {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 9px var(--accent)) brightness(1.25);
+  }
+
+  50% {
+    filter: drop-shadow(0 0 3px rgb(46 230 214 / 50%));
+  }
+}
+
+/* 더 자세한 위치를 모르는 사건을 모은 점 */
+.dot.fallback {
+  border: 2px dashed var(--accent);
+  background: radial-gradient(circle closest-side, var(--accent) 0 26%, rgb(9 21 40 / 70%) 30%);
+}
+
+/* 이름표 */
+.dot span {
+  position: absolute;
+  bottom: calc(50% + 12px);
+  left: calc(50% + 4px);
+  padding: 3px 8px;
+  border: 1px solid rgb(46 230 214 / 55%);
+  border-radius: 7px;
+  background: rgb(7 17 34 / 88%);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dot.below span {
+  top: calc(50% + 12px);
+  bottom: auto;
+}
+
+.dot.crowded span {
+  visibility: hidden;
+}
+
+.dot:hover,
+.dot:focus-visible,
+.dot.selected {
+  z-index: 1;
+}
+
+.dot:hover span,
+.dot:focus-visible span {
+  visibility: visible;
+}
+
+.dot.selected span {
+  border: 2px solid var(--accent);
+  font-size: 14px;
+  box-shadow: 0 0 14px rgb(46 230 214 / 55%);
+}
+
+/* 지구 뒤쪽에 있는 점은 숨긴다. */
+.dot.maplibregl-marker-covered,
+.dot.maplibregl-marker-covered span {
+  visibility: hidden;
 }
 
 /* 옆 칸 */
+
+aside {
+  box-sizing: border-box;
+  width: 400px;
+  margin: 12px 12px 12px 0;
+  overflow-y: auto;
+  padding: 0 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #0a1729;
+}
 
 .panel-head {
   position: sticky;
   top: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 0;
-  background: #fff;
+  gap: 10px;
+  padding: 16px 0 12px;
+  background: #0a1729;
 }
 
 h2 {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 18px;
+  font-size: 22px;
   overflow-wrap: anywhere;
 }
 
-h3 {
+aside h3 {
   margin: 8px 0 4px;
-  font-size: 18px;
+  font-size: 19px;
   line-height: 1.4;
 }
 
@@ -319,7 +460,7 @@ h3 {
 .count {
   margin: 0;
   font-size: 14px;
-  color: #52606d;
+  color: var(--muted);
 }
 
 .notice {
@@ -336,33 +477,55 @@ h3 {
 
 .stories > li,
 .articles > li {
-  border-top: 1px solid #e4e8eb;
+  border-top: 1px solid var(--line);
 }
 
 .stories button {
   width: 100%;
-  padding: 12px 0;
+  padding: 13px 0;
   border: 0;
+  border-radius: 0;
+  background: none;
   text-align: left;
 }
 
 .stories button:hover strong {
-  text-decoration: underline;
+  color: var(--accent);
 }
 
 .stories strong,
 .articles a {
   display: block;
+  margin-bottom: 3px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
+/* 첫 사건은 크게 보여 준다. 첫 쪽에만 사건 수(.count)가 앞에 있다. */
+.count + .stories > li:first-child {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(135deg, #12405a, #0d1d38 65%);
+}
+
+.count + .stories > li:first-child button {
+  padding: 40px 16px 14px;
+}
+
+.count + .stories > li:first-child strong {
+  font-size: 19px;
+}
+
+.count + .stories > li:nth-child(2) {
+  border-top: 0;
+}
+
 .stories span,
 .articles span {
   font-size: 13px;
-  color: #52606d;
+  color: var(--muted);
 }
 
 .articles > li {
@@ -370,11 +533,41 @@ h3 {
 }
 
 .articles a {
-  color: #1d4ed8;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.articles a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .more {
   width: 100%;
+}
+
+/* 국기 */
+
+.flag {
+  width: 20px;
+  height: 15px;
+  border-radius: 2px;
+  vertical-align: -2px;
+}
+
+.panel-head .flag {
+  width: 40px;
+  height: 30px;
+  object-fit: contain; /* 지역 깃발은 가로세로 비율이 제각각이다 */
+  background: #fff;
+  border-radius: 4px;
+}
+
+.countries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 14px;
 }
 
 /* 위치 신고 */
@@ -383,6 +576,8 @@ h3 {
   margin-left: 8px;
   padding: 2px 4px;
   border: 0;
+  background: none;
+  color: var(--muted);
   font-size: 13px;
   text-decoration: underline;
 }
@@ -392,8 +587,8 @@ h3 {
   gap: 10px;
   margin-top: 8px;
   padding: 12px;
-  border-radius: 6px;
-  background: #f1f4f6;
+  border-radius: 10px;
+  background: #10223c;
   font-size: 14px;
 }
 
@@ -415,7 +610,7 @@ h3 {
 }
 
 .error {
-  color: #b91c1c;
+  color: #ff9c9c;
 }
 
 .picked button {
@@ -432,4 +627,60 @@ h3 {
   width: 100%;
   border-radius: 0;
   text-align: left;
+}
+
+/* 화면이 좁으면 범례가 날짜 상자와 겹치므로 날짜 위로 올린다. */
+@media (max-width: 1400px) {
+  .legend {
+    bottom: 96px;
+  }
+
+  .map .maplibregl-ctrl-bottom-left {
+    bottom: 188px;
+  }
+}
+
+/* 휴대폰에서는 범례를 빼고 옆 칸을 지도 아래에 둔다. */
+@media (max-width: 720px) {
+  header {
+    padding: 8px 12px 0;
+  }
+
+  nav button {
+    padding: 10px 8px 8px;
+  }
+
+  header p {
+    margin: 0;
+  }
+
+  main {
+    flex-direction: column;
+  }
+
+  aside {
+    width: auto;
+    height: 55%;
+    margin: 0;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .legend {
+    display: none;
+  }
+
+  .map .maplibregl-ctrl-bottom-left {
+    bottom: 130px;
+  }
+
+  .map-box button {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+
+  .dates small {
+    display: block;
+    margin: 0;
+    font-size: 11px;
+  }
 }

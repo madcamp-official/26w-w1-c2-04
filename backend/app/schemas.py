@@ -127,6 +127,17 @@ class StoryCountriesData(BaseModel):
     items: list[Place]
 
 
+class CountryLink(BaseModel):
+    """같은 사건에 함께 나온 두 나라"""
+
+    places: tuple[Place, Place]
+    story_count: int
+
+
+class CountryLinksData(DayData):
+    items: list[CountryLink]
+
+
 class UnplacedData(DayData):
     status: Literal["none", "hold"] | None
     total_count: int

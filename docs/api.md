@@ -53,14 +53,15 @@
 2027-01-01에 팀이 정한 것입니다. **Notion 명세서에는 아직 없어 함께 고쳐야 합니다.**
 
 - 조회 범위를 30일에서 7일로 줄였습니다. 아래 표에도 7일로 적었습니다.
-- `GET /api/stories/{id}/countries?date=`: 사건의 기사에 나온 나라들. 응답은 `{"items": [Place, ...]}`이고 대표 장소의 나라가 맨 앞입니다. 없는 사건은 404입니다. 지도에서 나라를 점선으로 잇는 데 씁니다.
+- `GET /api/stories/{id}/countries?date=`: 사건의 기사에 나온 나라들. 응답은 `{"items": [Place, ...]}`이고 대표 장소의 나라가 맨 앞입니다. 없는 사건은 404입니다. 지도에서 나라를 포물선으로 잇는 데 씁니다.
+- `GET /api/links?date=&category=`: 같은 사건에 함께 나온 나라의 짝. 사건이 많은 순서로 15개까지입니다. 응답은 `/api/map`처럼 `date`, `from`, `to`가 있고 `items`는 `[{"places": [Place, Place], "story_count": 3}, ...]`입니다. 지도에 기본으로 그리는 포물선에 씁니다.
 - 요청값 `category`: 아래와 같습니다.
 
 ### 명세서에 없는 요청값: `category`
 
 분류 탭을 만들며 더했습니다. 응답의 모양은 바뀌지 않습니다.
 
-- 받는 곳: `/api/map`, `/api/places/{id}/stories`, `/api/stories/unplaced`, `/api/search`
+- 받는 곳: `/api/map`, `/api/links`, `/api/places/{id}/stories`, `/api/stories/unplaced`, `/api/search`
 - 값: `politics`, `economy`, `society`, `culture`, `science_tech`, `sports`, `other`. 생략하면 전체이고, 다른 값은 422입니다.
 - 사건의 분류(`stories.category`)로 거릅니다. 값은 `backend/news_categories.py`가 정합니다.
 

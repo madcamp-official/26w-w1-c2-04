@@ -6,7 +6,7 @@ import type {
   StyleSpecification,
   SymbolLayerSpecification,
 } from 'maplibre-gl'
-import { nightShade } from './sun'
+import { nightUrl } from './sun'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { MapLevel, Place, PlaceLevel } from './api'
@@ -32,25 +32,26 @@ export interface Focus {
   place: Place
 }
 
-const LAND = '#f6f4ee'
-const WATER = '#b9d9ea'
-const FOREST = '#d3e5ca'
-const TEXT = '#46525c'
+const LAND = '#1b2c42'
+const WATER = '#0a1a31'
+const FOREST = '#1b3a42'
+const TEXT = '#c3d3e2'
+const WATER_TEXT = '#6fa6c9'
 
-// 땅의 종류마다 색을 정한다. 핀이 먼저 보이도록 모두 연하게 둔다.
+// 땅의 종류마다 색을 정한다. 점이 먼저 보이도록 모두 어둡게 둔다.
 const LAND_COLOR: ExpressionSpecification = [
   'match',
   ['get', 'kind'],
   ['forest', 'wood', 'national_park', 'nature_reserve'],
   FOREST,
   ['grassland', 'scrub', 'park', 'golf_course', 'wetland'],
-  '#e0ebd2',
+  '#1f3b40',
   ['barren', 'sand', 'beach'],
-  '#efe7d3',
+  '#33383f',
   ['urban_area', 'residential', 'commercial', 'industrial', 'aerodrome'],
-  '#e8e5df',
+  '#26384f',
   'glacier',
-  '#ffffff',
+  '#8fa6ba',
   LAND,
 ]
 
@@ -84,7 +85,7 @@ const KOREAN_NAME: ExpressionSpecification = [
 const IS_AREA: ExpressionSpecification = ['==', ['geometry-type'], 'Polygon']
 
 const FONT = ['Noto Sans KR', 'Malgun Gothic'] // 글꼴 파일 없이 컴퓨터에 있는 글꼴로 그린다
-const HALO = { 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 }
+const HALO = { 'text-halo-color': '#050d1c', 'text-halo-width': 1.4 }
 
 // 국내 지명은 korea-labels가 맡으므로, 확대하면 지도 자료의 국내 도시 이름을 뺀다.
 const OUTSIDE_KOREA: ExpressionSpecification = [
@@ -98,7 +99,10 @@ const OUTSIDE_KOREA: ExpressionSpecification = [
   ],
 ]
 
-// 도로는 멀리서는 고속도로만, 가까이서는 국도와 지방도까지 보인다. 아래에 회색을 먼저 깔아 테두리를 만든다.
+// 확대 4.5부터 흐려져 6에서 사라진다.
+const FADE_OUT: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 4.5, 1, 6, 0]
+
+// 도로는 멀리서는 고속도로만, 가까이서는 국도와 지방도까지 보인다. 아래에 어두운 색을 먼저 깔아 테두리를 만든다.
 function road(id: string, source: string, kind: string, minzoom: number, color: string, width: number): LayerSpecification[] {
   const line = (name: string, lineColor: string, extra: number): LayerSpecification => ({
     id: name,
@@ -113,7 +117,7 @@ function road(id: string, source: string, kind: string, minzoom: number, color: 
       'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], minzoom, 0.4 + extra, 12, width + extra],
     },
   })
-  return [line(`${id}-edge`, '#cfc8b8', 1), line(id, color, 0)]
+  return [line(`${id}-edge`, '#0c1829', 1), line(id, color, 0)]
 }
 
 /** 지명 하나하나를 쓰는 레이어. 자리가 모자라면 서로 겹치지 않게 알아서 숨는다. */
@@ -126,7 +130,7 @@ function label(layer: Omit<SymbolLayerSpecification, 'type'>, size: number, colo
   }
 }
 
-// 핀 아래에도 이름이 나오므로, 핀이 있는 곳은 지도의 지명에서 뺀다. NewsMap이 pinned에 이름과 번호를 넣는다.
+// 점 옆에도 이름이 나오므로, 점이 있는 곳은 지도의 지명에서 뺀다. NewsMap이 pinned에 이름과 번호를 넣는다.
 const notPinned = (value: ExpressionSpecification): ExpressionSpecification => [
   '!',
   ['in', value, ['global-state', 'pinned']],
@@ -173,9 +177,15 @@ export const mapStyle: StyleSpecification = {
     },
     sigungu: { type: 'geojson', data: '/korea-sigungu.geojson' },
     labels: { type: 'geojson', data: '/korea-labels.geojson' },
-    links: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    day: {
+      type: 'raster',
+      tiles: [`${location.origin}/earth/{z}/{x}/{y}.webp`],
+      tileSize: 256, // 조각은 512픽셀이다. 절반 크기로 놓아 고해상도 화면에서도 선명하게 한다.
+      maxzoom: 5,
+      attribution: 'NASA Earth Observatory',
+    },
     // 세계 전체를 그린 그림 한 장. 조각으로 넣어야 북극과 남극까지 덮인다.
-    night: { type: 'raster', tiles: [nightShade(new Date()).toDataURL()], tileSize: 256, maxzoom: 0 },
+    night: { type: 'raster', tiles: [nightUrl()], tileSize: 256, maxzoom: 0 },
   },
   layers: [
     // 땅과 바다
@@ -209,6 +219,15 @@ export const mapStyle: StyleSpecification = {
       paint: { 'line-color': WATER, 'line-width': 1.5 },
     },
 
+    // 멀리서는 위성 사진을 보여 주고, 확대하면 사라져 아래의 지도가 드러난다.
+    {
+      id: 'day',
+      type: 'raster',
+      source: 'day',
+      maxzoom: 6,
+      paint: { 'raster-opacity': FADE_OUT, 'raster-saturation': 0.15, 'raster-brightness-min': 0.04 },
+    },
+
     // 길
     {
       id: 'rail',
@@ -217,10 +236,10 @@ export const mapStyle: StyleSpecification = {
       'source-layer': 'roads',
       minzoom: 9,
       filter: ['==', ['get', 'kind'], 'rail'],
-      paint: { 'line-color': '#a9afb5', 'line-width': 1.2, 'line-dasharray': [4, 2] },
+      paint: { 'line-color': '#4b5d73', 'line-width': 1.2, 'line-dasharray': [4, 2] },
     },
-    ...road('major-road', 'korea', 'major_road', 9, '#ffffff', 3),
-    ...road('highway', 'korea', 'highway', 7, '#f7cf7a', 4),
+    ...road('major-road', 'korea', 'major_road', 9, '#4a6079', 3),
+    ...road('highway', 'korea', 'highway', 7, '#b98f45', 4),
 
     // 경계
     {
@@ -229,51 +248,30 @@ export const mapStyle: StyleSpecification = {
       source: 'world',
       'source-layer': 'boundaries',
       filter: ['==', ['get', 'kind'], 'country'],
-      paint: { 'line-color': '#9a90a0', 'line-width': 1 },
+      paint: { 'line-color': '#5fe3ee', 'line-width': 0.8, 'line-opacity': 0.6 },
     },
     {
       id: 'sigungu-border',
       type: 'line',
       source: 'sigungu',
       minzoom: SIGUNGU_ZOOM,
-      paint: { 'line-color': '#a8a3b0', 'line-width': 0.8, 'line-dasharray': [3, 2] },
+      paint: { 'line-color': '#4a8fa3', 'line-width': 0.8, 'line-dasharray': [3, 2] },
     },
     {
       id: 'sido-border',
       type: 'line',
       source: 'sido',
       minzoom: SIDO_ZOOM,
-      paint: { 'line-color': '#8a8496', 'line-width': 1.2 },
+      paint: { 'line-color': '#4fc3d0', 'line-width': 1.2, 'line-opacity': 0.8 },
     },
 
-    // 밤인 곳의 그늘. 확대하면 지도를 읽기 쉽게 사라진다.
+    // 밤인 곳의 그늘과 도시 불빛
     {
       id: 'night',
       type: 'raster',
       source: 'night',
       maxzoom: 6,
-      paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 4, 1, 6, 0], 'raster-fade-duration': 0 },
-    },
-
-    // 한 사건에 함께 나온 나라를 잇는 점선
-    {
-      id: 'links',
-      type: 'line',
-      source: 'links',
-      filter: ['==', ['geometry-type'], 'LineString'],
-      paint: { 'line-color': '#f2560d', 'line-width': 3, 'line-dasharray': [2.5, 2] },
-    },
-    {
-      id: 'link-ends',
-      type: 'circle',
-      source: 'links',
-      filter: ['==', ['geometry-type'], 'Point'],
-      paint: {
-        'circle-radius': 5,
-        'circle-color': '#c2410c',
-        'circle-stroke-color': '#ffffff',
-        'circle-stroke-width': 2,
-      },
+      paint: { 'raster-opacity': FADE_OUT, 'raster-fade-duration': 0 },
     },
 
     // 이름. 아래에 적은 것일수록 먼저 자리를 차지한다.
@@ -286,7 +284,7 @@ export const mapStyle: StyleSpecification = {
         filter: ['==', ['get', 'kind_detail'], 'town'],
       },
       11,
-      '#7a848c',
+      '#8ea2b5',
     ),
     label(
       {
@@ -298,7 +296,7 @@ export const mapStyle: StyleSpecification = {
         layout: { 'symbol-placement': 'line' },
       },
       11,
-      '#4f8cab',
+      WATER_TEXT,
     ),
     label(
       {
@@ -308,7 +306,7 @@ export const mapStyle: StyleSpecification = {
         filter: ['in', ['get', 'kind'], ['literal', ['ocean', 'sea', 'bay', 'strait', 'lake']]],
       },
       12,
-      '#4f8cab',
+      WATER_TEXT,
     ),
     label(
       {
@@ -331,7 +329,7 @@ export const mapStyle: StyleSpecification = {
         layout: { 'symbol-sort-key': ['-', 0, ['get', 'population_rank']] },
       },
       13,
-      '#2f3a43',
+      '#eaf2f9',
     ),
     koreaLabel('label-si', 6.5, SIGUNGU_ZOOM, 11, [
       'all',

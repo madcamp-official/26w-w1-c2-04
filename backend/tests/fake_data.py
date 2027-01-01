@@ -1,6 +1,8 @@
 """테스트용 가짜 뉴스. queries.py와 같은 이름의 함수를 두어 DB 대신 쓴다. 제목과 언론사는 모두 지어낸 것이다."""
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
+from itertools import combinations
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.queries import ArticleRow, StoryRow
@@ -106,6 +108,20 @@ def load_story(story_id: str, start: datetime, end: datetime) -> StoryRow | None
 
 def load_story_countries(story_id: int, start: datetime, end: datetime) -> list[str]:
     return next(list(story.countries) for story in STORIES if story.id == story_id)
+
+
+def load_country_pairs(
+    start: datetime, end: datetime, category: Category | None, limit: int
+) -> list[tuple[str, str, int]]:
+    found = {row.id for row in load_stories(start, end, category)}
+    pairs = Counter(
+        pair
+        for story in STORIES
+        if story.id in found
+        for pair in combinations(sorted(story.countries), 2)
+    )
+    ordered = sorted(pairs.items(), key=lambda item: (-item[1], item[0]))
+    return [(*pair, count) for pair, count in ordered[:limit]]
 
 
 def _days(start: datetime, end: datetime) -> list[tuple[date, list[StoryRow]]]:

@@ -19,6 +19,9 @@ export function formatDate(date: string) {
   })
 }
 
+/** 'YYYY-MM-DD'를 '01.01'로 바꾼다. */
+export const shortDate = (date: string) => date.slice(5).replace('-', '.')
+
 export function placeText({ place, place_status }: StorySummary) {
   if (place) return place.name
   return place_status === 'hold' ? '장소 보류' : '장소 없음'

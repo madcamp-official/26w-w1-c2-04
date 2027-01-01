@@ -26,7 +26,7 @@ function dateLabel({ date, story_count, coverage_status }: DateCount) {
 function mapSummary(map: MapData) {
   if (map.coverage_status === 'pending') return '이 날짜의 뉴스는 아직 모으지 않았습니다.'
   const count = map.places.reduce((sum, place) => sum + place.story_count, 0)
-  return `지도에 표시한 사건 ${count}개 (예시 데이터)`
+  return `지도에 표시한 사건 ${count}개`
 }
 
 function panelTitle(panel: NonNullable<Panel>) {

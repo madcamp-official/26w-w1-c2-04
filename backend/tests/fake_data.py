@@ -1,13 +1,12 @@
-"""DB가 준비되기 전까지 쓰는 가짜 뉴스. 제목과 언론사는 모두 지어낸 것이다.
-
-장소는 places.py의 진짜 목록을 쓴다. DB가 생기면 이 파일은 지운다.
-"""
+"""테스트용 가짜 뉴스. queries.py와 같은 이름의 함수를 두어 DB 대신 쓴다. 제목과 언론사는 모두 지어낸 것이다."""
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from .schemas import PlaceStatus
+from app.queries import ArticleRow, StoryRow
+from app.schemas import PlaceStatus
 
+KST = timezone(timedelta(hours=9))
 # 가짜 뉴스는 오늘을 포함한 최근 7일에만 있다.
 FAKE_DAYS = 7
 OUTLETS = ["예시일보", "예시신문", "가상뉴스", "가상경제", "예시방송"]
@@ -24,18 +23,9 @@ class FakeStory:
     status: PlaceStatus = "located"
 
 
-@dataclass(frozen=True)
-class FakeArticle:
-    id: UUID
-    title: str
-    outlet_name: str
-    url: str
-    seen_at: datetime
-
-
 def fake_articles(
     story: FakeStory, start: datetime, end: datetime, now: datetime
-) -> list[FakeArticle]:
+) -> list[ArticleRow]:
     """start 이상 end 미만에 수집된 것처럼 기사를 만든다. 최신순."""
     days_ago = (now - start).days
     # 날짜를 바꾸면 지도가 달라지도록, 지난 날짜에서는 사건을 3개 중 1개씩 뺀다.
@@ -47,12 +37,15 @@ def fake_articles(
     for i, minutes in enumerate(sorted(story.minutes_ago)):
         url = f"https://example.com/news/{day:%Y%m%d}-{story.id}-{i + 1}"
         articles.append(
-            FakeArticle(
+            ArticleRow(
                 id=uuid5(NAMESPACE_URL, url),  # 같은 주소면 언제나 같은 번호가 나온다
                 title=TITLES[i].format(story.title),
                 outlet_name=OUTLETS[(story.id + i) % len(OUTLETS)],
                 url=url,
                 seen_at=(start + passed * (1 - minutes / 1440)).replace(microsecond=0),
+                published_at=None,
+                status=story.status,
+                place_id=story.place_id,
             )
         )
     return articles
@@ -83,3 +76,46 @@ STORIES = [
     FakeStory(19, "새해 달라지는 생활 제도", None, (80, 100), "none"),
     FakeStory(20, "겨울철 건강 관리법", None, (450,), "hold"),
 ]
+
+
+# 아래는 queries.py와 이름, 입력, 출력이 같은 함수다.
+
+
+def last_updated_at() -> datetime:
+    now = datetime.now(UTC)
+    return now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+
+
+def _row(story: FakeStory, start: datetime, end: datetime) -> StoryRow:
+    articles = fake_articles(story, start, end, last_updated_at())
+    return StoryRow(story.id, story.title, story.status, story.place_id, articles)
+
+
+def load_stories(start: datetime, end: datetime) -> list[StoryRow]:
+    return [row for story in STORIES if (row := _row(story, start, end)).articles]
+
+
+def load_story(story_id: str, start: datetime, end: datetime) -> StoryRow | None:
+    return next((_row(s, start, end) for s in STORIES if str(s.id) == story_id), None)
+
+
+def _days(start: datetime, end: datetime) -> list[tuple[date, list[StoryRow]]]:
+    starts = [start + timedelta(days=i) for i in range((end - start).days)]
+    return [(s.astimezone(KST).date(), load_stories(s, s + timedelta(days=1))) for s in starts]
+
+
+def count_by_day(start: datetime, end: datetime) -> dict[date, tuple[int, int]]:
+    return {
+        day: (len(rows), sum(len(row.articles) for row in rows))
+        for day, rows in _days(start, end)
+    }
+
+
+def count_files_by_day(start: datetime, end: datetime) -> dict[date, int]:
+    return {day: 96 for day, rows in _days(start, end) if rows}
+
+
+def article_exists(article_id: UUID) -> bool:
+    end = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    days = _days(end - timedelta(days=FAKE_DAYS), end)
+    return any(a.id == article_id for _, rows in days for row in rows for a in row.articles)

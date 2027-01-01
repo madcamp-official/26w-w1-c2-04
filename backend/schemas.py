@@ -9,10 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class EmailInput(BaseModel):
 
-    email: str = Field(
-        min_length=3,
-        max_length=254
-    )
+    email: str = Field(min_length=3, max_length=254)
 
     @field_validator("email")
     @classmethod
@@ -20,28 +17,16 @@ class EmailInput(BaseModel):
 
         value = value.strip().lower()
 
-        if not re.fullmatch(
-            r"[^\s@]+@[^\s@]+\.[^\s@]+",
-            value
-        ):
-            raise ValueError(
-                "유효한 이메일 형식이 아닙니다."
-            )
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
+            raise ValueError("유효한 이메일 형식이 아닙니다.")
 
         return value
 
 
 class SignupInput(EmailInput):
 
-    nickname: str = Field(
-        min_length=1,
-        max_length=30
-    )
-
-    password: str = Field(
-        min_length=15,
-        max_length=128
-    )
+    nickname: str = Field(min_length=1, max_length=30)
+    password: str = Field(min_length=15, max_length=128)
 
     @field_validator("nickname")
     @classmethod
@@ -50,19 +35,14 @@ class SignupInput(EmailInput):
         value = value.strip()
 
         if not value:
-            raise ValueError(
-                "닉네임을 입력하세요."
-            )
+            raise ValueError("닉네임을 입력하세요.")
 
         return value
 
 
 class LoginInput(EmailInput):
 
-    password: str = Field(
-        min_length=1,
-        max_length=128
-    )
+    password: str = Field(min_length=1, max_length=128)
 
 
 class UserResponse(BaseModel):
@@ -94,7 +74,9 @@ class ArticleLocation(BaseModel):
     ]
 
     country_code: str
+
     admin1_code: str | None = None
+    admin2_code: str | None = None
 
     latitude: float
     longitude: float
@@ -117,6 +99,17 @@ class NewsArticle(BaseModel):
     image_url: str | None
 
     ingestion_source: str
+    source_language: str | None = None
+
+    story_id: UUID | None = None
+    primary_location_id: str | None = None
+
+    place_status: Literal[
+        "resolved",
+        "unresolved"
+    ] = "unresolved"
+
+    click_count: int = 0
 
     published_at: datetime | None
     observed_at: datetime | None

@@ -2,65 +2,101 @@ import argparse
 import html
 import io
 import re
+import tempfile
 import zipfile
 
 from datetime import datetime, timezone
-from uuid import uuid4
+from email.utils import parsedate_to_datetime
 
 import httpx
 
-from db import connect
+from db import connect, init_db
 from news import article_url
-from news_locations import locate_all
 from news_categories import classify_category
+from news_locations import locate_all
+from pipeline import save_article
 
 
 BASE_URL = "https://data.gdeltproject.org/gdeltv2"
+LOCK_ID = 20463196
 
-MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
-MAX_EXTRACT_BYTES = 256 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024
+MAX_EXTRACT_BYTES = 512 * 1024 * 1024
 
 TITLE_PATTERN = re.compile(
     r"<PAGE_TITLE>(.*?)</PAGE_TITLE>",
     re.DOTALL
 )
 
+KOREAN_PATTERN = re.compile(
+    r"(?:^|;)\s*srclc:\s*kor\s*(?:;|$)",
+    re.I
+)
+
+
+def archive_datetime(timestamp):
+
+    if not re.fullmatch(r"\d{14}", timestamp):
+        raise ValueError("Timestamp must be YYYYMMDDHHMMSS")
+
+    value = datetime.strptime(
+        timestamp, "%Y%m%d%H%M%S"
+    ).replace(tzinfo=timezone.utc)
+
+    if value.minute % 15 or value.second:
+        raise ValueError("Timestamp must be a 15-minute interval")
+
+    return value
+
 
 def download_archive(timestamp):
 
-    url = f"{BASE_URL}/{timestamp}.gkg.csv.zip"
-
-    print(f"Downloading: {url}")
-
-    buffer = io.BytesIO()
-
-    with httpx.stream(
-        "GET",
-        url,
-        timeout=120,
-        follow_redirects=True
-    ) as response:
-
-        response.raise_for_status()
-
-        for chunk in response.iter_bytes():
-
-            buffer.write(chunk)
-
-            if buffer.tell() > MAX_DOWNLOAD_BYTES:
-                raise ValueError("Archive is too large")
-
-    print(
-        f"Downloaded: "
-        f"{buffer.tell() / 1024 / 1024:.2f} MB"
+    url = (
+        f"{BASE_URL}/{timestamp}"
+        ".translation.gkg.csv.zip"
     )
 
-    buffer.seek(0)
+    print("Downloading:", url, flush=True)
 
-    return buffer
+    buffer = tempfile.SpooledTemporaryFile(
+        max_size=8 * 1024 * 1024
+    )
+
+    try:
+
+        with httpx.stream(
+            "GET", url,
+            timeout=120,
+            follow_redirects=True
+        ) as response:
+
+            response.raise_for_status()
+
+            for chunk in response.iter_bytes():
+
+                if (
+                    buffer.tell() + len(chunk)
+                    > MAX_DOWNLOAD_BYTES
+                ):
+                    raise ValueError("Archive too large")
+
+                buffer.write(chunk)
+
+        print(
+            f"Downloaded: {buffer.tell() / 1024 / 1024:.2f} MB"
+        )
+
+        buffer.seek(0)
+
+        return buffer
+
+    except BaseException:
+
+        buffer.close()
+        raise
 
 
-def iter_articles(buffer):
+def iter_articles(buffer, stats):
 
     with zipfile.ZipFile(buffer) as archive:
 
@@ -69,15 +105,14 @@ def iter_articles(buffer):
             if item.filename.endswith(".gkg.csv")
         ]
 
-        if not files:
-            raise ValueError("GKG CSV file not found")
+        if len(files) != 1:
+            raise ValueError("Expected one GKG CSV file")
 
-        info = files[0]
+        if files[0].file_size > MAX_EXTRACT_BYTES:
+            raise ValueError("Extracted file too large")
 
-        if info.file_size > MAX_EXTRACT_BYTES:
-            raise ValueError("Extracted file is too large")
+        with archive.open(files[0]) as raw:
 
-        with archive.open(info) as raw:
             with io.TextIOWrapper(
                 raw,
                 encoding="utf-8",
@@ -86,243 +121,332 @@ def iter_articles(buffer):
 
                 for line in stream:
 
-                    fields = line.rstrip(
-                        "\r\n"
-                    ).split("\t")
+                    stats["scanned"] += 1
 
-                    if len(fields) < 27:
+                    fields = line.rstrip("\r\n").split("\t")
+
+                    if len(fields) < 27 or fields[2] != "1":
                         continue
 
-                    if fields[2] != "1":
+                    if not KOREAN_PATTERN.search(fields[25]):
                         continue
 
-                    publisher = fields[3]
+                    stats["korean"] += 1
+
                     url = article_url(fields[4])
 
-                    if not url:
-                        continue
+                    match = TITLE_PATTERN.search(fields[26])
 
-                    match = TITLE_PATTERN.search(
-                        fields[26]
+                    title = (
+                        html.unescape(match.group(1)).strip()[:1000]
+                        if match else ""
                     )
 
-                    if not match:
-                        continue
-
-                    title = html.unescape(
-                        match.group(1)
-                    ).strip()
-
-                    if not title:
+                    if not url or not title:
+                        stats["skipped"] += 1
                         continue
 
                     locations = locate_all(title)
 
+                    # 제목에서 장소를 찾지 못한 경우
+                    # GDELT 지리정보 메타데이터 활용
                     if not locations:
-                        continue
 
-                    # GKG V1Themes 주제 메타데이터
+                        names = [
+                            part.split("#")[1]
+
+                            for part in fields[10].split(";")
+
+                            if len(part.split("#")) >= 2
+                        ]
+
+                        locations = locate_all(
+                            "; ".join(names)
+                        )
+
+                    if not locations:
+                        stats["without_location"] += 1
+
                     themes = fields[7]
 
-                    category = classify_category(
-                        title,
-                        themes=themes
-                    )
-
                     yield {
-                        "title": title,
-                        "publisher": publisher,
                         "url": url,
-                        "summary": None,
-                        "category": category,
+                        "title": title,
+                        "publisher": fields[3][:200] or "Unknown",
+                        "source_language": "kor",
+                        "category": classify_category(
+                            title, themes=themes
+                        ),
                         "themes": themes,
                         "locations": locations
                     }
 
 
-def collect_archive(timestamp, limit=100):
+def retry_seconds(error, attempts):
 
-    if limit <= 0:
-        raise ValueError("Limit must be positive")
+    if isinstance(error, httpx.HTTPStatusError):
 
-    observed_at = datetime.strptime(
-        timestamp,
-        "%Y%m%d%H%M%S"
-    ).replace(tzinfo=timezone.utc)
+        status = error.response.status_code
 
-    if (
-        observed_at.minute % 15 != 0
-        or observed_at.second != 0
-    ):
-        raise ValueError(
-            "Timestamp must be a 15-minute interval"
-        )
+        if status == 429:
 
-    buffer = download_archive(timestamp)
+            header = error.response.headers.get(
+                "Retry-After", ""
+            )
 
-    matched = 0
-    inserted = 0
-    duplicates = 0
-    enriched = 0
+            try:
+                return max(1800, int(header))
+
+            except ValueError:
+
+                try:
+
+                    target = parsedate_to_datetime(header)
+
+                    if target.tzinfo is None:
+                        target = target.replace(tzinfo=timezone.utc)
+
+                    return max(
+                        1800,
+                        int((
+                            target - datetime.now(timezone.utc)
+                        ).total_seconds()) + 1
+                    )
+
+                except (TypeError, ValueError, AttributeError, OverflowError):
+                    return 1800
+
+        if status == 404:
+            return 900
+
+    return min(3600, 60 * 2 ** min(attempts, 6))
+
+
+def collect_archive(timestamp):
+
+    observed_at = archive_datetime(timestamp)
+
+    stats = dict(
+        scanned=0,
+        korean=0,
+        inserted=0,
+        duplicates=0,
+        skipped=0,
+        without_location=0
+    )
 
     with connect() as db:
-        with db.transaction():
 
-            for article in iter_articles(buffer):
+        if not db.execute(
+            "SELECT pg_try_advisory_lock(%s) AS acquired",
+            (LOCK_ID,)
+        ).fetchone()["acquired"]:
 
-                matched += 1
+            return {
+                "status": "busy",
+                "timestamp": timestamp
+            }
 
-                article_id = uuid4()
+        try:
 
-                result = db.execute(
-                    """
-                    INSERT INTO newsmap_app.news_articles (
-                        id,
-                        url,
-                        title,
-                        summary,
-                        publisher,
-                        category,
-                        gdelt_themes,
-                        ingestion_source,
-                        observed_at
-                    )
-                    VALUES (
-                        %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s
-                    )
+            rate_limit = db.execute("""
+                SELECT MAX(next_retry_at) AS until
 
-                    ON CONFLICT (url) DO NOTHING
+                FROM newsmap_app.gdelt_batches
 
-                    RETURNING id
-                    """,
-                    (
-                        article_id,
-                        article["url"],
-                        article["title"],
-                        article["summary"],
-                        article["publisher"],
-                        article["category"],
-                        article["themes"],
-                        "gdelt",
-                        observed_at
-                    )
-                ).fetchone()
+                WHERE file_kind = 'translation'
+                  AND status = 'failed'
+                  AND error_message LIKE 'HTTP 429:%'
+                  AND next_retry_at > NOW()
 
-                if result is None:
+            """).fetchone()["until"]
 
-                    duplicates += 1
+            if rate_limit:
 
-                    if article["themes"]:
+                return {
+                    "status": "rate_limited",
+                    "retry_at": rate_limit.isoformat()
+                }
 
-                        updated = db.execute(
-                            """
-                            UPDATE newsmap_app.news_articles
+            state = db.execute("""
+                SELECT status, next_retry_at
 
-                            SET gdelt_themes = %s,
+                FROM newsmap_app.gdelt_batches
 
-                                category = CASE
-                                    WHEN ingestion_source = 'gdelt'
-                                        OR category IS NULL
-                                        OR category = 'other'
-                                    THEN %s
-                                    ELSE category
-                                END
+                WHERE archive_at = %s
+                  AND file_kind = 'translation'
 
-                            WHERE url = %s
-                            """,
-                            (
-                                article["themes"],
-                                article["category"],
-                                article["url"]
+            """, (observed_at,)).fetchone()
+
+            if state and state["status"] == "completed":
+
+                return {
+                    "status": "already_completed",
+                    "timestamp": timestamp
+                }
+
+            if (
+                state
+                and state["next_retry_at"]
+                and state["next_retry_at"] > datetime.now(timezone.utc)
+            ):
+
+                return {
+                    "status": "deferred",
+                    "timestamp": timestamp
+                }
+
+            attempts = db.execute("""
+                INSERT INTO newsmap_app.gdelt_batches AS b (
+                    archive_at, file_kind,
+                    status, attempts, started_at
+                )
+                VALUES (
+                    %s, 'translation', 'running', 1, NOW()
+                )
+
+                ON CONFLICT (archive_at, file_kind)
+                DO UPDATE SET
+                    status = 'running',
+                    attempts = b.attempts + 1,
+                    started_at = NOW(),
+                    finished_at = NULL,
+                    next_retry_at = NULL,
+                    error_message = NULL
+
+                RETURNING attempts
+
+            """, (observed_at,)).fetchone()["attempts"]
+
+            try:
+
+                with download_archive(timestamp) as buffer:
+
+                    with db.transaction():
+
+                        for article in iter_articles(buffer, stats):
+
+                            inserted = save_article(
+                                db,
+                                article,
+                                "gdelt",
+                                observed_at
                             )
-                        )
 
-                        enriched += updated.rowcount
-
-                else:
-
-                    for location in article["locations"]:
-
-                        db.execute(
-                            """
-                            INSERT INTO newsmap_app.article_locations (
-                                article_id,
-                                location_id,
-                                location_name,
-                                location_kind,
-                                country_code,
-                                admin1_code,
-                                latitude,
-                                longitude
+                            key = (
+                                "inserted" if inserted
+                                else "duplicates"
                             )
-                            VALUES (
-                                %s, %s, %s, %s,
-                                %s, %s, %s, %s
-                            )
-                            ON CONFLICT DO NOTHING
-                            """,
-                            (
-                                article_id,
-                                location.id,
-                                location.name,
-                                location.kind,
-                                location.country_code,
-                                location.admin1_code,
-                                location.latitude,
-                                location.longitude
-                            )
-                        )
 
-                    inserted += 1
+                            stats[key] += 1
 
-                if matched >= limit:
-                    break
+                        db.execute("""
+                            UPDATE newsmap_app.gdelt_batches
 
-    return {
-        "status": "ok",
-        "timestamp": timestamp,
-        "matched": matched,
-        "inserted": inserted,
-        "duplicates": duplicates,
-        "enriched": enriched
-    }
+                            SET
+                                status = 'completed',
+                                finished_at = NOW(),
+
+                                scanned_count = %s,
+                                korean_count = %s,
+                                inserted_count = %s,
+                                duplicate_count = %s,
+                                skipped_count = %s,
+                                without_location_count = %s,
+
+                                error_message = NULL,
+                                next_retry_at = NULL
+
+                            WHERE archive_at = %s
+                              AND file_kind = 'translation'
+
+                        """, (
+                            stats["scanned"],
+                            stats["korean"],
+                            stats["inserted"],
+                            stats["duplicates"],
+                            stats["skipped"],
+                            stats["without_location"],
+                            observed_at
+                        ))
+
+                return {
+                    "status": "ok",
+                    "timestamp": timestamp,
+                    **stats
+                }
+
+            except Exception as error:
+
+                code = (
+                    error.response.status_code
+                    if isinstance(error, httpx.HTTPStatusError)
+                    else None
+                )
+
+                detail = (
+                    f"HTTP {code}: archive request"
+                    if code
+                    else type(error).__name__
+                )
+
+                delay = retry_seconds(error, attempts)
+
+                db.execute("""
+                    UPDATE newsmap_app.gdelt_batches
+
+                    SET
+                        status = 'failed',
+                        finished_at = NOW(),
+                        error_message = %s,
+
+                        scanned_count = %s,
+                        korean_count = %s,
+                        inserted_count = 0,
+                        duplicate_count = 0,
+                        skipped_count = %s,
+                        without_location_count = %s,
+
+                        next_retry_at = NOW()
+                            + (%s * INTERVAL '1 second')
+
+                    WHERE archive_at = %s
+                      AND file_kind = 'translation'
+
+                """, (
+                    detail,
+                    stats["scanned"],
+                    stats["korean"],
+                    stats["skipped"],
+                    stats["without_location"],
+                    delay,
+                    observed_at
+                ))
+
+                return {
+                    "status": (
+                        "rate_limited"
+                        if code == 429 else "failed"
+                    ),
+                    "timestamp": timestamp,
+                    "error": detail,
+                    "retry_seconds": delay
+                }
+
+        finally:
+
+            db.execute(
+                "SELECT pg_advisory_unlock(%s)",
+                (LOCK_ID,)
+            )
 
 
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
-
-    parser.add_argument(
-        "--timestamp",
-        required=True
-    )
-
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=100
-    )
-
+    parser.add_argument("--timestamp", required=True)
     args = parser.parse_args()
 
-    if args.limit <= 0:
-        parser.error("--limit must be positive")
+    init_db()
 
-    try:
-        print(
-            collect_archive(
-                args.timestamp,
-                args.limit
-            )
-        )
-
-    except (
-        httpx.HTTPError,
-        zipfile.BadZipFile,
-        ValueError
-    ) as error:
-
-        raise SystemExit(
-            f"GKG collection failed: {error}"
-        )
+    print(collect_archive(args.timestamp))

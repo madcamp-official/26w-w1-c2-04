@@ -130,10 +130,17 @@ npm run dev
 
 - 화면: http://localhost:5173
 - API 문서: http://localhost:8000/docs
-- API 테스트: `backend`에서 `.venv\Scripts\python -m unittest tests.test_map`
+- API 명세서: [docs/api.md](docs/api.md)
+- API 테스트: `backend`에서 `.venv\Scripts\python -m unittest`
+- 화면 검사: `frontend`에서 `npm run lint`와 `npm run build`
 
 지금은 DB 없이 `backend/app/fake_data.py`의 가짜 사건 20개를 보여 줍니다.
 DB가 준비되면 `backend/app/repository.py`의 함수 안쪽만 조회로 바꿉니다.
+
+### 지도 자료 출처
+
+- 나라 경계: [Natural Earth](https://www.naturalearthdata.com/) (공개 자료)
+- 시도·시군구 경계와 이름: 통계청 SGIS(공공누리 제1유형), [vuski/admdongkor](https://github.com/vuski/admdongkor) (CC BY 4.0), 2026-10-01 기준. npm `@makechart/koreamapadv`에 담긴 자료를 경위도로 되돌려 썼습니다.
 
 ### 기술 스택
 

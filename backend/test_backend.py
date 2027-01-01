@@ -22,24 +22,19 @@ def run_tests():
     os.environ["JWT_SECRET"] = secrets.token_hex(32)
     os.environ["NEWS_POLL_SECONDS"] = "0"
 
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from db import connect, init_db
+    from main import app
+    from db import connect
     from news import collect_news
-    from routers import auth, bookmarks, news
-
-    # 아직 app.main에 연결하지 않은 주소라서, 시험할 때만 따로 연결한다.
-    init_db()
-    app = FastAPI()
-    for module in (auth, bookmarks, news):
-        app.include_router(module.router)
 
     suffix = uuid4().hex[:10]
     email = f"test-{suffix}@example.com"
-    password = secrets.token_hex(16)
+    password = secrets.token_hex(4)
     url = f"https://example.com/{suffix}"
 
     with TestClient(app) as client:
+
+        assert client.get("/").status_code == 200
 
         signup = client.post("/api/auth/signup", json={
             "email": email,
@@ -48,6 +43,11 @@ def run_tests():
         })
 
         assert signup.status_code == 201
+        assert client.post("/api/auth/signup", json={
+            "email": f"short-{suffix}@example.com",
+            "nickname": "Short",
+            "password": "1234567"
+        }).status_code == 422
 
         login = client.post("/api/auth/login", json={
             "email": email,
@@ -63,6 +63,31 @@ def run_tests():
         assert client.get(
             "/api/auth/me", headers=headers
         ).status_code == 200
+
+        # Google 인증 결과를 모킹하여 DB 계정 생성 및 연결 흐름을 검사한다.
+        google_email = f"google-{suffix}@example.com"
+        google_sub = f"google-test-{suffix}"
+        with patch("routers.auth.google_identity",
+                   return_value=(google_sub, google_email, "Google Tester")):
+            google = client.post("/api/auth/google", json={"id_token": "mock"})
+            assert google.status_code == 200
+            google_user = google.json()["user"]
+            repeat = client.post("/api/auth/google", json={"id_token": "mock"})
+            assert repeat.json()["user"]["id"] == google_user["id"]
+            google_headers = {"Authorization": "Bearer " + google.json()["access_token"]}
+            assert client.get("/api/auth/me", headers=google_headers).status_code == 200
+            assert client.post("/api/auth/login", json={
+                "email": google_email, "password": password
+            }).status_code == 401
+
+        with patch("routers.auth.google_identity",
+                   return_value=(f"link-{suffix}", email, "Tester")):
+            assert client.post("/api/auth/google", json={"id_token": "mock"}).status_code == 409
+            assert client.post("/api/auth/google/link", json={"id_token": "mock"}).status_code == 401
+            linked = client.post("/api/auth/google/link", json={"id_token": "mock"}, headers=headers)
+            assert linked.status_code == 200
+            linked_login = client.post("/api/auth/google", json={"id_token": "mock"})
+            assert linked_login.json()["user"]["id"] == login.json()["user"]["id"]
 
         feed = f"""
         <rss>

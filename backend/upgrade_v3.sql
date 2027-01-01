@@ -53,3 +53,10 @@ CREATE INDEX IF NOT EXISTS idx_reports_user
         reporter_user_id,
         created_at DESC
     );
+ 
+-- Google 계정으로 가입한 사용자는 비밀번호가 없다.
+ALTER TABLE newsmap_app.users
+    ALTER COLUMN password_hash DROP NOT NULL,
+    ADD COLUMN IF NOT EXISTS google_sub TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub
+    ON newsmap_app.users(google_sub);

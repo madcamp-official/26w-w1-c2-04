@@ -26,7 +26,7 @@ class EmailInput(BaseModel):
 class SignupInput(EmailInput):
 
     nickname: str = Field(min_length=1, max_length=30)
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("nickname")
     @classmethod
@@ -43,6 +43,10 @@ class SignupInput(EmailInput):
 class LoginInput(EmailInput):
 
     password: str = Field(min_length=1, max_length=128)
+
+
+class GoogleLoginInput(BaseModel):
+    id_token: str = Field(min_length=1, max_length=8192)
 
 
 class UserResponse(BaseModel):

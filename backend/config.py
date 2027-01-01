@@ -29,6 +29,7 @@ FRONTEND_ORIGINS = csv_env(
 )
 
 ACCESS_TOKEN_MINUTES = 60
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 
 NEWS_RSS_URLS = csv_env(
     "NEWS_RSS_URLS",

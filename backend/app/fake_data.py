@@ -15,7 +15,7 @@ class FakeStory:
     id: int
     title: str
     place_id: str | None  # None이면 지도에 찍지 않는 사건(장소 없음·보류)
-    minutes_ago: tuple[int, ...]  # 기사마다 "지금부터 몇 분 전에 수집됐는지"
+    minutes_ago: tuple[int, ...]  # 기사마다 "하루의 끝에서 몇 분 전에 수집됐는지"
 
 
 def _place(id, name, full_name, level, lat, lng, parent_id=None):

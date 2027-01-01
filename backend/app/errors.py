@@ -1,4 +1,4 @@
-"""모든 오류를 {"error": {"code", "message"}} 한 가지 모양으로 보낸다."""
+"""모든 오류를 {"success": false, "data": null, "error": {"code", "message"}} 모양으로 보낸다."""
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -11,7 +11,10 @@ class ApiError(Exception):
 
 
 def _response(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    return JSONResponse(
+        {"success": False, "data": None, "error": {"code": code, "message": message}},
+        status_code=status,
+    )
 
 
 def add_error_handlers(app: FastAPI) -> None:
@@ -32,4 +35,4 @@ def add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception):
-        return _response(500, "SERVER_ERROR", "서버에 문제가 생겼습니다.")
+        return _response(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")

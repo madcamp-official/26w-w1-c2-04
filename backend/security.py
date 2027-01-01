@@ -48,8 +48,8 @@ def create_access_token(user_id: UUID | str) -> str:
         "sub": str(user_id),
         "iat": t,
         "exp": t + timedelta(minutes=ACCESS_TOKEN_MINUTES),
-        "iss": "history-explorer-api",
-        "aud": "history-explorer-client",
+        "iss": "newsmap-api",
+        "aud": "newsmap-client",
     }, SECRET_KEY, algorithm="HS256")
 
 def unauthorized() -> HTTPException:
@@ -67,15 +67,15 @@ def current_user(
             credentials.credentials,
             SECRET_KEY,
             algorithms=["HS256"],
-            issuer="history-explorer-api",
-            audience="history-explorer-client",
+            issuer="newsmap-api",
+            audience="newsmap-client",
             options={"require": ["sub", "iat", "exp", "iss", "aud"]},
         )
         uid = UUID(data["sub"])
     except (jwt.InvalidTokenError, ValueError, TypeError):
         raise unauthorized() from None
     user = db.execute(
-        "SELECT id,email,nickname,created_at FROM history_app.users WHERE id = %s", (uid,)
+        "SELECT id,email,nickname,created_at FROM newsmap_app.users WHERE id = %s", (uid,)
     ).fetchone()
     if user is None:
         raise unauthorized()

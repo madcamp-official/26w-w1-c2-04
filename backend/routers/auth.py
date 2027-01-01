@@ -15,7 +15,7 @@ def signup(body: SignupInput, db: psycopg.Connection = Depends(get_db)):
     password_hash = hash_password(body.password)
     with db.transaction():
         user = db.execute(
-            """INSERT INTO history_app.users(id,email,nickname,password_hash)
+            """INSERT INTO newsmap_app.users(id,email,nickname,password_hash)
                VALUES (%s,%s,%s,%s)
                ON CONFLICT (email) DO NOTHING
                RETURNING id,email,nickname,created_at""",
@@ -28,7 +28,7 @@ def signup(body: SignupInput, db: psycopg.Connection = Depends(get_db)):
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginInput, db: psycopg.Connection = Depends(get_db)):
     user = db.execute(
-        "SELECT * FROM history_app.users WHERE email = %s", (body.email,)
+        "SELECT * FROM newsmap_app.users WHERE email = %s", (body.email,)
     ).fetchone()
     valid = verify_password(body.password, user["password_hash"] if user else DUMMY_HASH)
     if user is None or not valid:

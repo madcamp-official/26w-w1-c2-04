@@ -11,7 +11,7 @@ else:
         f.write(
             f"JWT_SECRET={secrets.token_hex(32)}\n"
             f"POSTGRES_PASSWORD={password}\n"
-            f"DATABASE_URL=postgresql://history:{password}@127.0.0.1:5432/history\n"
+            f"DATABASE_URL=postgresql://newsmap:{password}@127.0.0.1:5433/newsmap\n"
             "FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173\n"
         )
     print("Created .env for local PostgreSQL. Never commit it to Git.")

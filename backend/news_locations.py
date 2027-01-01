@@ -4,8 +4,8 @@ Add aliases here to expand coverage. Ambiguous names (Georgia, Washington, etc.)
 are intentionally omitted. No external geocoder or API key is required.
 """
 from dataclasses import dataclass, asdict
+from korea_regions import KOREA_REGIONS
 import re
-
 
 @dataclass(frozen=True)
 class Location:
@@ -16,6 +16,7 @@ class Location:
     latitude: float
     longitude: float
     aliases: tuple[str, ...]
+    admin1_code: str | None = None
 
 
 # id, Korean label, ISO country code, latitude, longitude, aliases
@@ -96,10 +97,25 @@ CITIES = [
     ('sao-paulo', '상파울루', 'BR', -23.5505, -46.6333, ('상파울루', 'São Paulo', 'Sao Paulo')),
     ('buenos-aires', '부에노스아이레스', 'AR', -34.6037, -58.3816, ('부에노스아이레스', 'Buenos Aires')),
 ]
-LOCATIONS = [Location(code, name, 'country', code, lat, lon, aliases)
-             for code, name, lat, lon, aliases in COUNTRIES] + [
-    Location(key, name, 'city', code, lat, lon, aliases)
+LOCATIONS = [
+    Location(
+        code, name, 'country', code,
+        lat, lon, aliases
+    )
+    for code, name, lat, lon, aliases in COUNTRIES
+] + [
+    Location(
+        key, name, 'city', code,
+        lat, lon, aliases
+    )
     for key, name, code, lat, lon, aliases in CITIES
+    if key != 'seoul'
+] + [
+    Location(
+        code, name, 'admin1', 'KR',
+        lat, lon, aliases, code
+    )
+    for code, name, lat, lon, aliases in KOREA_REGIONS
 ]
 
 
@@ -116,16 +132,28 @@ def alias_pattern(alias: str) -> re.Pattern:
 PATTERNS = [(loc, [alias_pattern(a) for a in loc.aliases]) for loc in LOCATIONS]
 
 
-def locate(title: str, summary: str = '') -> Location | None:
-    # Prefer explicit headline locations over incidental mentions in the summary.
-    for text in (title, summary):
-        matches = [loc for loc, patterns in PATTERNS if any(p.search(text) for p in patterns)]
-        cities = [loc for loc in matches if loc.kind == 'city']
-        candidates = cities or matches
-        if candidates:
-            return candidates[0] if len(candidates) == 1 else None
-    return None
+def locate_all(title: str, summary: str = '') -> list[Location]:
 
+    for text in (title, summary):
+        matches = [
+            loc for loc, patterns in PATTERNS
+            if any(p.search(text) for p in patterns)
+        ]
+
+        if matches:
+            specific_countries = {
+                loc.country_code
+                for loc in matches
+                if loc.kind != 'country'
+            }
+
+            return [
+                loc for loc in matches
+                if loc.kind != 'country'
+                or loc.country_code not in specific_countries
+            ]
+
+    return []
 
 def public_locations() -> list[dict]:
     return [{k: v for k, v in asdict(loc).items() if k != 'aliases'} for loc in LOCATIONS]

@@ -8,8 +8,8 @@
 
 - API의 기준은 팀 Notion의 API 명세서 v1.1이고, `docs/api.md`에 1~11번을 옮겨 두었다. 이름과 모양을 그대로 따른다. 명세서에 없는 값을 응답에 더하거나 명세서를 마음대로 고치지 않는다.
 - 이 레포는 공개다. 비밀번호, 키, 서버·VPN·DNS 접속 정보는 커밋하지 않는다. `.env`에 두고 예시만 `.env.example`에 적는다.
-- `main`에 바로 올리지 않는다. 지금 작업 브랜치는 `feat/web-init`이다.
-- `feat/backend-init`의 `backend/main.py`, `db.py`, `routers/` 등은 팀원이 만든 코드다. 함께 정하기 전에는 고치지 않는다.
+- `main`에 바로 올리지 않는다. 작업마다 `main`에서 새 브랜치를 만든다.
+- `backend`에서 `app/`과 `tests/`를 뺀 나머지(`collector.py`, `db.py`, `schema.sql`, `routers/` 등)는 팀원이 만든 코드다. 함께 정하기 전에는 고치지 않는다.
 
 ## 정한 것
 
@@ -27,12 +27,15 @@ Windows PowerShell 기준. 처음 설치하는 방법은 `README.md`에 있다.
 cd backend;  .venv\Scripts\python -m uvicorn app.main:app --reload   # API, 8000번
 cd frontend; npm run dev                                             # 화면, 5173번. /api는 8000번으로 넘긴다
 cd backend;  .venv\Scripts\python -m unittest                        # API 테스트
+cd backend;  .venv\Scripts\python collector.py                       # 뉴스 수집. PostgreSQL과 .env 필요
 cd frontend; npm run lint; npm run build                             # 화면 검사
 ```
 
 코드를 고치면 테스트와 화면 검사를 모두 통과시키고, 화면을 바꿨으면 브라우저에서 직접 확인한다.
 
 ## 구조
+
+웹 서버는 `app.main:app` 하나다. 뉴스 수집(`collector.py`)은 따로 실행하고, 둘은 DB로만 이어진다. `routers/`(로그인, 북마크, `/api/news`)는 화면에서 쓸 때까지 연결하지 않는다.
 
 요청 하나는 `App.tsx` → `useApi.ts` → `routes.py` → `repository.py` 순서로 흐른다.
 
@@ -59,9 +62,12 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 이어서 할 일
 
-1. 팀원과 DB 표, 장소 번호를 맞춘다. 지금 번호(국내 `KR-행정구역코드`, 나라 `US`, 도시 `JP-TOKYO`)는 아직 합의하지 않은 임시 규칙이다. 바꿀 때는 `places.json`, `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트를 함께 고친다.
-2. 두 백엔드를 합친다. `backend/app`은 `app.main:app`, `feat/backend-init`은 `main:app`으로 따로 실행된다. 파일은 겹치지 않는다. `backend/app/requirements.txt`와 `backend/requirements.txt`도 하나로 합친다.
-3. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 사건 번호와 기사 UUID의 모양, 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다.
+1. `news.py`가 `fetch_feed` 중간에서 잘려 올라와 `collector.py`가 켜지지 않는다. 팀원이 온전한 파일을 다시 올려야 한다.
+2. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다. 그 전에 명세서와 다른 표를 팀원과 맞춘다.
+   - 사건 번호: 명세서는 숫자 문자열, `stories.id`는 UUID
+   - 신고: 명세서는 로그인 없이 받지만, `reports`는 회원 번호가 꼭 있어야 한다
+   - 장소 상태: 명세서는 `located`/`none`/`hold`, 표는 `resolved`/`unresolved`
+3. 장소 번호는 두 쪽이 같은 규칙을 쓴다. `backend/places.json`과 `backend/app/places.json`은 같은 내용의 복사본이라 함께 고치고, 나중에 하나로 합친다. 번호를 바꿀 때는 `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트도 고친다.
 4. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
 5. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
 6. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.

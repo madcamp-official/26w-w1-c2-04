@@ -16,12 +16,9 @@ export function createDot(place: MapPlace, selected: boolean, onSelect: (place: 
   const label = `${place.name}${note} · 사건 ${place.story_count}개`
   dot.title = `${label}\n${place.top_story.title}`
   dot.setAttribute('aria-label', label)
-  // 세계를 볼 때는 나라가 많아 이름을 숨기고, 확대하면 원 아래에 보여 준다.
-  if (place.place_level !== 'country') {
-    const name = document.createElement('span')
-    name.textContent = place.name
-    dot.append(name)
-  }
+  const name = document.createElement('span')
+  name.textContent = place.name
+  dot.append(name)
   return dot
 }
 
@@ -31,7 +28,6 @@ export function createPin(dot: HTMLElement) {
   pin.className = 'pin'
   pin.append(dot)
   // 이름은 단추 밖으로 꺼내, 핀이 움직여도 땅에 가만히 있게 한다.
-  const name = dot.querySelector('span')
-  if (name) pin.append(name)
+  pin.append(dot.querySelector('span')!)
   return pin
 }

@@ -34,7 +34,7 @@ export default function NewsMap({ globe, places, selectedId, focus, onLevelChang
     })
     newMap.touchZoomRotate.disableRotation()
     newMap.addControl(new NavigationControl({ showCompass: false }))
-    setMap(newMap)
+    newMap.on('style.load', () => setMap(newMap)) // 배경 지도를 읽은 뒤에 핀을 꽂는다
     return () => newMap.remove()
   }, [globe])
 
@@ -57,6 +57,7 @@ export default function NewsMap({ globe, places, selectedId, focus, onLevelChang
   // 장소 목록이나 고른 장소가 바뀔 때마다 점을 다시 찍는다.
   useEffect(() => {
     if (!map) return
+    map.setGlobalStateProperty('pinned', places.flatMap((place) => [place.id, place.name]))
     // 남쪽 점을 나중에 찍어, 겹치면 앞에 보이게 한다.
     const sorted = [...places].sort((a, b) => b.lat - a.lat)
     const markers = sorted.map((place) => {

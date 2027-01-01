@@ -119,6 +119,9 @@ Python 3.11 이상과 Node.js 22.12 이상이 필요합니다. 터미널 두 개
 # 처음 한 번: DB 비밀번호가 든 설정 파일을 받는다. 커밋하지 않는다.
 scp news-map:news-map/backend/.env backend/.env
 
+# 처음 한 번: 배경 지도(약 140MB)를 map-tiles 폴더에 받는다. 없으면 지도가 파랗게만 보인다.
+python scripts/download_map.py
+
 # 터미널 0: DB 연결. 켜 둔 채로 둔다. 아무 말도 안 나오면 연결된 것이다.
 ssh -N -L 5432:127.0.0.1:5432 news-map
 ```
@@ -173,20 +176,21 @@ cd ../backend
 
 ```powershell
 npm --prefix frontend run build
-git archive -o "$env:TEMP\backend.tar" HEAD backend
+git archive -o "$env:TEMP\backend.tar" HEAD backend scripts
 scp "$env:TEMP\backend.tar" news-map:backend.tar
 ssh news-map "rm -rf ~/news-map/backend/app ~/news-map/frontend/dist && tar -xf backend.tar -C ~/news-map"
 scp -r frontend/dist news-map:news-map/frontend/
 ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart news-map news-collector"
 ```
 
+- 배경 지도는 VM에서 처음 한 번만 받습니다: `ssh news-map "python3 ~/news-map/scripts/download_map.py"`
 - 상태: `ssh news-map "systemctl status news-map"`
 - 기록: `ssh news-map "journalctl -u news-map -n 50"`
 - 뉴스 수집은 `news-map` 대신 `news-collector`로 봅니다.
 
 ### 지도 자료 출처
 
-- 나라 경계: [Natural Earth](https://www.naturalearthdata.com/) (공개 자료)
+- 배경 지도와 해외 지명: © [OpenStreetMap](https://www.openstreetmap.org/copyright) 기여자(ODbL), [Protomaps](https://protomaps.com)가 만든 지도 조각. 세계는 확대 6, 국내는 확대 12까지 받습니다.
 - 시도·시군구 경계와 이름: 통계청 SGIS(공공누리 제1유형), [vuski/admdongkor](https://github.com/vuski/admdongkor) (CC BY 4.0), 2026-10-01 기준. npm `@makechart/koreamapadv`에 담긴 자료를 경위도로 되돌려 썼습니다.
 
 ### 기술 스택

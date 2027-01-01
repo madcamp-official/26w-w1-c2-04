@@ -22,10 +22,17 @@ def run_tests():
     os.environ["JWT_SECRET"] = secrets.token_hex(32)
     os.environ["NEWS_POLL_SECONDS"] = "0"
 
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from main import app
-    from db import connect
+    from db import connect, init_db
     from news import collect_news
+    from routers import auth, bookmarks, news
+
+    # 아직 app.main에 연결하지 않은 주소라서, 시험할 때만 따로 연결한다.
+    init_db()
+    app = FastAPI()
+    for module in (auth, bookmarks, news):
+        app.include_router(module.router)
 
     suffix = uuid4().hex[:10]
     email = f"test-{suffix}@example.com"
@@ -33,8 +40,6 @@ def run_tests():
     url = f"https://example.com/{suffix}"
 
     with TestClient(app) as client:
-
-        assert client.get("/").status_code == 200
 
         signup = client.post("/api/auth/signup", json={
             "email": email,

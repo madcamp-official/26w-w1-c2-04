@@ -117,7 +117,7 @@ Python 3.11 이상과 Node.js 22.12 이상이 필요합니다. 터미널 두 개
 # 터미널 1: API 서버
 cd backend
 python -m venv .venv
-.venv\Scripts\python -m pip install -r app/requirements.txt
+.venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m uvicorn app.main:app --reload
 ```
 
@@ -136,6 +136,8 @@ npm run dev
 
 지금은 DB 없이 `backend/app/fake_data.py`의 가짜 사건 20개를 보여 줍니다.
 DB가 준비되면 `backend/app/repository.py`의 함수 안쪽만 조회로 바꿉니다.
+
+뉴스 수집은 웹 서버와 따로 `backend`에서 `.venv\Scripts\python collector.py`로 실행합니다. PostgreSQL과 `backend/.env`가 필요하며, 준비하는 방법은 [backend/README.md](backend/README.md)에 있습니다.
 
 ### 배포용 실행
 
@@ -163,9 +165,9 @@ VPN을 켜고 레포 폴더에서 실행합니다. `news-map`은 각자 `~/.ssh/
 ```powershell
 npm --prefix frontend run build
 ssh news-map "rm -rf ~/news-map/backend/app ~/news-map/frontend/dist"
-scp -r backend/app news-map:news-map/backend/
+scp -r backend/app backend/requirements.txt news-map:news-map/backend/
 scp -r frontend/dist news-map:news-map/frontend/
-ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r app/requirements.txt && sudo systemctl restart news-map"
+ssh news-map "cd ~/news-map/backend && .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart news-map"
 ```
 
 - 상태: `ssh news-map "systemctl status news-map"`

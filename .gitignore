@@ -17,6 +17,9 @@ Desktop.ini
 .env.*
 !.env.example
 
+# DB 백업
+*.dump
+
 # Node.js
 node_modules/
 .next/

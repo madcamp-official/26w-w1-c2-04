@@ -11,10 +11,11 @@ python -m pip install -r requirements.txt
 # 최초 설정에만 실행. 이미 존재하는 .env는 변경하지 않습니다.
 python setup_env.py
 # .env의 DATABASE_URL을 사용 중인 PostgreSQL 주소로 설정
-python -m uvicorn main:app --host 0.0.0.0 --port 8000
+python collector.py                       # 뉴스 수집. 시작할 때 DB 표도 만든다
+python -m uvicorn app.main:app --reload   # 웹 서버. 아직 DB 없이 가짜 데이터를 보낸다
 ```
 
-기존 서버는 의존성 설치 후 재시작하면 됩니다. 시작 시 `schema.sql`이 새 뉴스 테이블을
+기존 서버는 의존성 설치 후 재시작하면 됩니다. `collector.py`를 시작하면 `schema.sql`이 새 뉴스 테이블을
 추가합니다. 기존 회원·지도 데이터는 삭제하지 않습니다. DB 계정에 스키마/테이블 생성 권한이
 필요합니다. API 문서는 `/docs`에서 확인합니다.
 
@@ -59,6 +60,8 @@ NEWS_POLL_SECONDS=1800
 수집하므로 과거 기사 전체를 수집하는 기능도 포함하지 않습니다.
 
 ## 뉴스 API
+
+> `routers/`의 로그인, 북마크, 뉴스 주소는 아직 웹 서버(`app/main.py`)에 연결하지 않았습니다. 화면에서 쓸 때 연결합니다.
 
 모든 요청에 `Authorization: Bearer <로그인 토큰>`을 포함합니다.
 `map_id`는 기존 `POST /api/maps`로 생성하거나 초대로 참여한 지도의 UUID입니다.

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
 import type { StyleSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import type { MapLevel, MapPlace } from './api'
+import type { MapLevel, MapPlace, Place, PlaceLevel } from './api'
 
 // MapLibre는 지도 계산을 별도 작업자(worker)에 맡긴다. 그 파일의 위치를 알려 준다.
 setWorkerUrl(workerUrl)
@@ -16,6 +16,14 @@ function levelOfZoom(zoom: number): MapLevel {
   if (zoom >= SIGUNGU_ZOOM) return 'sigungu'
   if (zoom >= SIDO_ZOOM) return 'sido'
   return 'country'
+}
+
+// 검색 결과로 옮겨 갈 때, 장소가 넓을수록 덜 확대한다.
+const FOCUS_ZOOM: Record<PlaceLevel, number> = { country: 3.5, sido: 7, sigungu: 9, city: 9 }
+
+/** 지도가 움직여 갈 곳. 같은 장소를 다시 골라도 움직이도록 매번 새 객체로 만든다. */
+export interface Focus {
+  place: Place
 }
 
 const LAND = '#f7f5f0'
@@ -88,16 +96,21 @@ const mapStyle: StyleSpecification = {
   ],
 }
 
-function createDot(place: MapPlace) {
-  const dot = document.createElement('div')
+function createDot(place: MapPlace, selected: boolean, onSelect: (place: MapPlace) => void) {
+  const dot = document.createElement('button')
+  dot.addEventListener('click', () => onSelect(place))
   // 사건이 많을수록 크게. 제곱근을 써서 큰 수가 지도를 다 덮지 않게 한다.
   const size = Math.min(24 + 8 * Math.sqrt(place.story_count), 72)
   // is_fallback: 더 자세한 위치를 모르는 사건을 모은 원. 속이 빈 모양으로 구분한다.
-  dot.className = place.is_fallback ? 'dot fallback' : 'dot'
+  dot.className = 'dot'
+  dot.classList.toggle('fallback', place.is_fallback)
+  dot.classList.toggle('selected', selected)
   dot.style.width = dot.style.height = `${size}px`
   dot.textContent = String(place.story_count)
   const note = place.is_fallback ? ' (더 자세한 위치는 모름)' : ''
-  dot.title = `${place.name}${note} · 사건 ${place.story_count}개\n${place.top_story.title}`
+  const label = `${place.name}${note} · 사건 ${place.story_count}개`
+  dot.title = `${label}\n${place.top_story.title}`
+  dot.setAttribute('aria-label', label)
   // 세계를 볼 때는 나라가 많아 이름을 숨기고, 확대하면 원 아래에 보여 준다.
   if (place.place_level !== 'country') {
     const name = document.createElement('span')
@@ -109,12 +122,18 @@ function createDot(place: MapPlace) {
 
 interface Props {
   places: MapPlace[]
+  selectedId: string | null
+  focus: Focus | null
   onLevelChange: (level: MapLevel) => void
+  onSelect: (place: MapPlace) => void
 }
 
-export default function NewsMap({ places, onLevelChange }: Props) {
+export default function NewsMap({ places, selectedId, focus, onLevelChange, onSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
+
+  // 점을 누르면 늘 최신 onSelect를 부르게 한다. 이것 때문에 점을 다시 찍지는 않는다.
+  const handleSelect = useEffectEvent(onSelect)
 
   // 화면이 처음 나타날 때 지도를 한 번 만든다.
   useEffect(() => {
@@ -142,14 +161,20 @@ export default function NewsMap({ places, onLevelChange }: Props) {
     }
   }, [map, onLevelChange])
 
-  // 장소 목록이 바뀔 때마다 점을 다시 찍는다.
+  useEffect(() => {
+    if (!map || !focus) return
+    const { lng, lat, level } = focus.place
+    map.flyTo({ center: [lng, lat], zoom: FOCUS_ZOOM[level] })
+  }, [map, focus])
+
+  // 장소 목록이나 고른 장소가 바뀔 때마다 점을 다시 찍는다.
   useEffect(() => {
     if (!map) return
     const markers = places.map((place) =>
-      new Marker({ element: createDot(place) }).setLngLat([place.lng, place.lat]).addTo(map),
+      new Marker({ element: createDot(place, place.id === selectedId, (p) => handleSelect(p)) }).setLngLat([place.lng, place.lat]).addTo(map),
     )
     return () => markers.forEach((marker) => marker.remove())
-  }, [map, places])
+  }, [map, places, selectedId])
 
   return <div ref={containerRef} className="map" />
 }

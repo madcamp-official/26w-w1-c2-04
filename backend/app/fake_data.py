@@ -3,7 +3,7 @@
 장소는 places.py의 진짜 목록을 쓴다. DB가 생기면 이 파일은 지운다.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from .schemas import PlaceStatus
@@ -42,9 +42,10 @@ def fake_articles(
     if days_ago >= FAKE_DAYS or (days_ago > 0 and (story.id + days_ago) % 3 == 0):
         return []
     passed = min(end, now) - start
+    day = start + timedelta(hours=9)  # 주소에는 한국 날짜를 넣는다
     articles = []
     for i, minutes in enumerate(sorted(story.minutes_ago)):
-        url = f"https://example.com/news/{start:%Y%m%d}-{story.id}-{i + 1}"
+        url = f"https://example.com/news/{day:%Y%m%d}-{story.id}-{i + 1}"
         articles.append(
             FakeArticle(
                 id=uuid5(NAMESPACE_URL, url),  # 같은 주소면 언제나 같은 번호가 나온다

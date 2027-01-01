@@ -111,16 +111,29 @@ CREATE TABLE users (
 
 ### 실행 방법
 
-```bash
-# 환경 설정
-cp .env.example .env
+Python 3.11 이상과 Node.js 22.12 이상이 필요합니다. 터미널 두 개를 엽니다. (Windows PowerShell 기준)
 
-# 의존성 설치
-npm install   # 또는 pip install -r requirements.txt 등
+```powershell
+# 터미널 1: API 서버
+cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -r app/requirements.txt
+.venv\Scripts\python -m uvicorn app.main:app --reload
+```
 
-# 실행
+```powershell
+# 터미널 2: 화면
+cd frontend
+npm install
 npm run dev
 ```
+
+- 화면: http://localhost:5173
+- API 문서: http://localhost:8000/docs
+- API 테스트: `backend`에서 `.venv\Scripts\python -m unittest tests.test_map`
+
+지금은 DB 없이 `backend/app/fake_data.py`의 가짜 사건 20개를 보여 줍니다.
+DB가 준비되면 `backend/app/repository.py`의 함수 안쪽만 조회로 바꿉니다.
 
 ### 기술 스택
 

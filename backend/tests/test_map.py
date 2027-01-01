@@ -55,6 +55,11 @@ class MapTest(unittest.TestCase):
             set(body["data"]),
             {"level", "date", "from", "to", "last_updated_at", "coverage_status", "places"},
         )
+        self.assertEqual(
+            set(body["data"]["places"][0]),
+            {"id", "name", "lat", "lng", "place_level", "is_fallback",
+             "story_count", "article_count", "top_story"},
+        )
         self.assertEqual(body["data"]["level"], "country")
         self.assertTrue(body["data"]["from"].endswith("T15:00:00Z"))
 

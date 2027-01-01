@@ -32,7 +32,7 @@ function createDot(place: MapPlace) {
   dot.className = 'dot'
   dot.style.width = dot.style.height = `${size}px`
   dot.textContent = String(place.story_count)
-  dot.title = `${place.full_name} · 사건 ${place.story_count}개\n${place.top_story.title}`
+  dot.title = `${place.name} · 사건 ${place.story_count}개\n${place.top_story.title}`
   return dot
 }
 

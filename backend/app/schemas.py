@@ -24,7 +24,6 @@ class ApiResponse(BaseModel, Generic[T]):
 class Place(BaseModel):
     id: str
     name: str
-    full_name: str  # v1.1에 추가를 제안한 값. "중구"만으로는 어느 도시인지 알 수 없다.
     place_level: PlaceLevel
     lat: float
     lng: float

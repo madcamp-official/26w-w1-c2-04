@@ -18,9 +18,9 @@ class FakeStory:
     minutes_ago: tuple[int, ...]  # 기사마다 "하루의 끝에서 몇 분 전에 수집됐는지"
 
 
-def _place(id, name, full_name, level, lat, lng, parent_id=None):
+def _place(id, name, level, lat, lng, parent_id=None):
     return FakePlace(
-        Place(id=id, name=name, full_name=full_name, place_level=level, lat=lat, lng=lng),
+        Place(id=id, name=name, place_level=level, lat=lat, lng=lng),
         parent_id,
     )
 
@@ -30,31 +30,31 @@ def _place(id, name, full_name, level, lat, lng, parent_id=None):
 PLACES = {
     p.place.id: p
     for p in [
-        _place("KR", "대한민국", "대한민국", "country", 36.5, 127.8),
-        _place("KR-11", "서울", "서울", "sido", 37.57, 126.98, "KR"),
-        _place("KR-11110", "종로구", "서울 종로구", "sigungu", 37.59, 126.98, "KR-11"),
-        _place("KR-11440", "마포구", "서울 마포구", "sigungu", 37.56, 126.91, "KR-11"),
-        _place("KR-26", "부산", "부산", "sido", 35.18, 129.07, "KR"),
-        _place("KR-26350", "해운대구", "부산 해운대구", "sigungu", 35.16, 129.16, "KR-26"),
-        _place("KR-30", "대전", "대전", "sido", 36.35, 127.38, "KR"),
-        _place("KR-30200", "유성구", "대전 유성구", "sigungu", 36.36, 127.36, "KR-30"),
-        _place("KR-47", "경북", "경북", "sido", 36.49, 128.89, "KR"),
-        _place("KR-47130", "경주시", "경북 경주시", "sigungu", 35.86, 129.22, "KR-47"),
-        _place("KR-50", "제주", "제주", "sido", 33.38, 126.55, "KR"),
-        _place("KR-50110", "제주시", "제주 제주시", "sigungu", 33.50, 126.53, "KR-50"),
-        _place("KR-51", "강원", "강원", "sido", 37.82, 128.16, "KR"),
-        _place("KR-51150", "강릉시", "강원 강릉시", "sigungu", 37.75, 128.88, "KR-51"),
-        _place("JP", "일본", "일본", "country", 36.2, 138.3),
-        _place("JP-TOKYO", "도쿄", "일본 도쿄", "city", 35.68, 139.65, "JP"),
-        _place("US", "미국", "미국", "country", 39.8, -98.6),
-        _place("US-NEWYORK", "뉴욕", "미국 뉴욕", "city", 40.71, -74.01, "US"),
-        _place("FR", "프랑스", "프랑스", "country", 46.6, 2.2),
-        _place("FR-PARIS", "파리", "프랑스 파리", "city", 48.86, 2.35, "FR"),
-        _place("EG", "이집트", "이집트", "country", 26.8, 30.8),
-        _place("EG-CAIRO", "카이로", "이집트 카이로", "city", 30.04, 31.24, "EG"),
-        _place("AU", "호주", "호주", "country", -25.3, 133.8),
-        _place("AU-SYDNEY", "시드니", "호주 시드니", "city", -33.87, 151.21, "AU"),
-        _place("BR", "브라질", "브라질", "country", -14.2, -51.9),
+        _place("KR", "대한민국", "country", 36.5, 127.8),
+        _place("KR-11", "서울", "sido", 37.57, 126.98, "KR"),
+        _place("KR-11110", "종로구", "sigungu", 37.59, 126.98, "KR-11"),
+        _place("KR-11440", "마포구", "sigungu", 37.56, 126.91, "KR-11"),
+        _place("KR-26", "부산", "sido", 35.18, 129.07, "KR"),
+        _place("KR-26350", "해운대구", "sigungu", 35.16, 129.16, "KR-26"),
+        _place("KR-30", "대전", "sido", 36.35, 127.38, "KR"),
+        _place("KR-30200", "유성구", "sigungu", 36.36, 127.36, "KR-30"),
+        _place("KR-47", "경북", "sido", 36.49, 128.89, "KR"),
+        _place("KR-47130", "경주시", "sigungu", 35.86, 129.22, "KR-47"),
+        _place("KR-50", "제주", "sido", 33.38, 126.55, "KR"),
+        _place("KR-50110", "제주시", "sigungu", 33.50, 126.53, "KR-50"),
+        _place("KR-51", "강원", "sido", 37.82, 128.16, "KR"),
+        _place("KR-51150", "강릉시", "sigungu", 37.75, 128.88, "KR-51"),
+        _place("JP", "일본", "country", 36.2, 138.3),
+        _place("JP-TOKYO", "도쿄", "city", 35.68, 139.65, "JP"),
+        _place("US", "미국", "country", 39.8, -98.6),
+        _place("US-NEWYORK", "뉴욕", "city", 40.71, -74.01, "US"),
+        _place("FR", "프랑스", "country", 46.6, 2.2),
+        _place("FR-PARIS", "파리", "city", 48.86, 2.35, "FR"),
+        _place("EG", "이집트", "country", 26.8, 30.8),
+        _place("EG-CAIRO", "카이로", "city", 30.04, 31.24, "EG"),
+        _place("AU", "호주", "country", -25.3, 133.8),
+        _place("AU-SYDNEY", "시드니", "city", -33.87, 151.21, "AU"),
+        _place("BR", "브라질", "country", -14.2, -51.9),
     ]
 }
 

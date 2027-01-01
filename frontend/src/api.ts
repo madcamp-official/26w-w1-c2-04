@@ -8,7 +8,6 @@ export type CoverageStatus = 'complete' | 'partial' | 'pending'
 export interface MapPlace {
   id: string
   name: string
-  full_name: string
   place_level: MapLevel | 'city'
   lat: number
   lng: number

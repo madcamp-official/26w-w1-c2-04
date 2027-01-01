@@ -40,7 +40,7 @@ class NewsTests(unittest.TestCase):
         locations = locate_all("Tokyo, Japan")
 
         self.assertEqual(len(locations), 1)
-        self.assertEqual(locations[0].id, "tokyo")
+        self.assertEqual(locations[0].id, "JP-TOKYO")
 
 
     def test_unknown_location(self):

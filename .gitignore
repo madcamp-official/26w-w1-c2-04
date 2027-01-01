@@ -20,6 +20,9 @@ Desktop.ini
 # DB 백업
 *.dump
 
+# 배경 지도 조각. scripts/download_map.py로 받는다
+/map-tiles/
+
 # Node.js
 node_modules/
 .next/

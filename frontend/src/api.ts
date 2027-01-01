@@ -7,6 +7,18 @@ export type PlaceStatus = 'located' | 'none' | 'hold' // 장소 확정 / 장소 
 // 그 날짜의 뉴스를 얼마나 모았는지: 모두 / 일부 / 아직
 export type CoverageStatus = 'complete' | 'partial' | 'pending'
 
+// 기사 분류. 이름은 backend/news_categories.py와 같다.
+export const CATEGORY_NAMES = {
+  politics: '정치',
+  economy: '경제',
+  society: '사회',
+  culture: '문화',
+  science_tech: '과학·기술',
+  sports: '스포츠',
+  other: '기타',
+}
+export type Category = keyof typeof CATEGORY_NAMES
+
 export interface MapPlace {
   id: string
   name: string
@@ -103,6 +115,21 @@ export interface StoryDetailData {
   story: StorySummary
   articles: Article[]
   page: PageInfo
+}
+
+/** 사건의 기사에 나온 나라들. 대표 장소의 나라가 맨 앞이다. */
+export interface StoryCountriesData {
+  items: Place[]
+}
+
+/** 같은 사건에 함께 나온 두 나라 */
+export interface CountryLink {
+  places: [Place, Place]
+  story_count: number
+}
+
+export interface CountryLinksData {
+  items: CountryLink[]
 }
 
 // 모든 응답은 이 모양으로 감싸져 온다.

@@ -13,6 +13,8 @@ from .rate_limit import check_report_limit
 from .repository import Period
 from .schemas import (
     ApiResponse,
+    Category,
+    CountryLinksData,
     DateCount,
     DatesData,
     MapData,
@@ -23,12 +25,13 @@ from .schemas import (
     ReportData,
     ReportRequest,
     SearchData,
+    StoryCountriesData,
     StoryDetailData,
     UnplacedData,
 )
 
 KST = dt.timezone(dt.timedelta(hours=9))
-SELECTABLE_DAYS = 30
+SELECTABLE_DAYS = 7  # 수집기(gdelt_scheduler.py)의 HISTORY_DAYS와 같다
 
 router = APIRouter(prefix="/api")
 
@@ -39,7 +42,7 @@ def resolve_day(day: dt.date | None, now: dt.datetime) -> tuple[dt.date, Period]
     day = day or today
     if not today - dt.timedelta(days=SELECTABLE_DAYS - 1) <= day <= today:
         raise ApiError(
-            400, "INVALID_DATE_RANGE", "조회 가능한 날짜는 오늘을 포함한 최근 30일입니다."
+            400, "INVALID_DATE_RANGE", f"조회 가능한 날짜는 오늘을 포함한 최근 {SELECTABLE_DAYS}일입니다."
         )
     start = dt.datetime.combine(day, dt.time.min, KST).astimezone(dt.UTC)
     return day, Period(start, start + dt.timedelta(days=1))
@@ -86,7 +89,9 @@ Page = Annotated[PageRequest, Depends(page_request)]
 
 
 @router.get("/map")
-def get_map(day: Day, level: MapLevel = "country") -> ApiResponse[MapData]:
+def get_map(
+    day: Day, level: MapLevel = "country", category: Category | None = None
+) -> ApiResponse[MapData]:
     """지역별 사건 수."""
     today = dt.datetime.now(KST).date()
     coverage = repository.get_coverage(day.period, today)
@@ -96,14 +101,23 @@ def get_map(day: Day, level: MapLevel = "country") -> ApiResponse[MapData]:
             level=level,
             last_updated_at=repository.get_last_updated_at(),
             coverage_status=coverage.get(day.date, "pending"),
-            places=repository.get_map_places(level, day.period),
+            places=repository.get_map_places(level, day.period, category),
         )
     )
 
 
+@router.get("/links")
+def get_country_links(
+    day: Day, category: Category | None = None
+) -> ApiResponse[CountryLinksData]:
+    """같은 사건에 함께 나온 나라의 짝. 지도에서 포물선으로 잇는다."""
+    links = repository.get_country_links(day.period, category)
+    return ApiResponse(data=CountryLinksData(**day.as_response(), items=links))
+
+
 @router.get("/dates")
 def get_dates() -> ApiResponse[DatesData]:
-    """고를 수 있는 최근 30일과 날짜별 사건 수. 오래된 날짜부터 보낸다."""
+    """고를 수 있는 최근 7일과 날짜별 사건 수. 오래된 날짜부터 보낸다."""
     now = dt.datetime.now(dt.UTC)
     today, last_day = resolve_day(None, now)
     first = today - dt.timedelta(days=SELECTABLE_DAYS - 1)
@@ -134,15 +148,19 @@ def get_dates() -> ApiResponse[DatesData]:
 
 @router.get("/places/{id}/stories")
 def get_place_stories(
-    id: str, day: Day, page: Page, map_level: MapLevel | None = None
+    id: str,
+    day: Day,
+    page: Page,
+    map_level: MapLevel | None = None,
+    category: Category | None = None,
 ) -> ApiResponse[PlaceStoriesData]:
     """지역의 사건 목록. 지도에서 원을 눌렀으면 그때의 단계를 map_level로 받는다."""
     place = repository.get_place(id)
     if place is None:
         raise ApiError(404, "NOT_FOUND", "장소를 찾을 수 없습니다.")
-    scope = ["place", id, map_level, str(day.date)]
+    scope = ["place", id, map_level, category, str(day.date)]
     total, items, has_more = repository.find_place_stories(
-        id, map_level, day.period, page.limit, page.after(scope)
+        id, map_level, day.period, category, page.limit, page.after(scope)
     )
     last = repository.story_position(items[-1]) if items else None
     return ApiResponse(
@@ -160,12 +178,15 @@ def get_place_stories(
 # /stories/{id}보다 먼저 등록해야 한다. 아니면 "unplaced"를 사건 번호로 읽는다.
 @router.get("/stories/unplaced")
 def get_unplaced_stories(
-    day: Day, page: Page, status: Literal["none", "hold"] | None = None
+    day: Day,
+    page: Page,
+    status: Literal["none", "hold"] | None = None,
+    category: Category | None = None,
 ) -> ApiResponse[UnplacedData]:
     """장소가 없거나 보류된 사건 목록."""
-    scope = ["unplaced", status, str(day.date)]
+    scope = ["unplaced", status, category, str(day.date)]
     total, items, has_more = repository.find_unplaced_stories(
-        status, day.period, page.limit, page.after(scope)
+        status, day.period, category, page.limit, page.after(scope)
     )
     last = repository.story_position(items[-1]) if items else None
     return ApiResponse(
@@ -200,16 +221,28 @@ def get_story(
     )
 
 
+@router.get("/stories/{id}/countries")
+def get_story_countries(
+    id: Annotated[str, Path(pattern="^[0-9]+$")], day: Day
+) -> ApiResponse[StoryCountriesData]:
+    """사건의 기사에 나온 나라들. 지도에서 포물선으로 잇는다."""
+    countries = repository.get_story_countries(id, day.period)
+    if countries is None:
+        raise ApiError(404, "NOT_FOUND", "사건을 찾을 수 없습니다.")
+    return ApiResponse(data=StoryCountriesData(items=countries))
+
+
 @router.get("/search")
 def search(
     q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=50), Query()],
     day: Day,
     page: Page,
+    category: Category | None = None,
 ) -> ApiResponse[SearchData]:
     """고른 날짜의 기사 제목에서 찾는다."""
-    scope = ["search", q, str(day.date)]
+    scope = ["search", q, category, str(day.date)]
     total, items, has_more = repository.search_stories(
-        q, day.period, page.limit, page.after(scope)
+        q, day.period, category, page.limit, page.after(scope)
     )
     last = repository.story_position(items[-1].story) if items else None
     return ApiResponse(

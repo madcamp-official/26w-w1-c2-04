@@ -13,10 +13,10 @@
 
 ## 정한 것
 
-- 시간 막대 대신 날짜 하루를 고른다. 최근 30일, 한국 시간 0시부터 다음 날 0시까지다.
+- 시간 막대 대신 날짜 하루를 고른다. 최근 7일(Notion 명세서에는 아직 30일), 한국 시간 0시부터 다음 날 0시까지다.
 - 지도 조회에는 로그인이 필요 없다. API 12~23번(로그인, 스크랩 등)은 1~11번이 끝난 뒤에 한다.
 - 유료 LLM API를 쓰지 않는다.
-- 배경 지도는 외부 지도 서버 없이 `frontend/public`의 경계 파일로 그린다.
+- 배경 지도는 외부 지도 서버 없이 우리 서버의 OpenStreetMap 조각(`/tiles`)으로 그린다. 조각은 커밋하지 않고 `scripts/download_map.py`로 `map-tiles/`에 받는다. 화면의 © OpenStreetMap 표시는 지우지 않는다.
 - 역할: 웹 담당은 화면, API 1~8번, 배포. 데이터 담당은 DB, 뉴스 수집, 위치 추출, 사건 묶기, API 9~11번.
 
 ## 실행과 확인
@@ -48,9 +48,15 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 | `backend/app/places.py`, `backend/places.json` | 나라, 시도, 시군구, 도시 목록과 지도 단계별로 묶는 규칙 |
 | `backend/app/schemas.py` | 응답의 모양. 명세서와 이름이 같다 |
 | `backend/app/pagination.py`, `errors.py`, `rate_limit.py` | 목록 나누기, 공통 오류 모양, 신고 횟수 제한 |
+| `scripts/make_earth.py` | NASA 사진으로 위성 사진 조각(`public/earth`)과 도시 불빛을 만든다. 결과는 커밋돼 있어 다시 실행할 일이 거의 없다 |
+| `scripts/download_map.py` | 배경 지도 조각을 받는다. PC와 VM에서 처음 한 번만 실행한다 |
 | `frontend/src/App.tsx` | 날짜, 지도 단계, 옆 칸의 상태를 모두 가진다 |
-| `frontend/src/NewsMap.tsx` | MapLibre 지구본과 핀, 평면 지도와 원. 확대 5 이상은 시도, 8 이상은 시군구 |
-| `frontend/src/mapStyle.ts`, `dot.ts` | 배경 지도와 확대 단계, 원과 핀 만들기 |
+| `frontend/src/NewsMap.tsx` | MapLibre 지구본과 평면 지도, 그 위의 점. 확대 5 이상은 시도, 8 이상은 시군구 |
+| `frontend/src/mapStyle.ts`, `dot.ts` | 위성 사진과 배경 지도의 색·길·지명, 확대 단계, 사건이 있는 점과 이름표 |
+| `frontend/src/CategoryTabs.tsx`, `DateTabs.tsx` | 지도 위쪽의 분류 상자와 아래쪽의 날짜 상자. 색과 모양은 모두 `index.css`에 있다 |
+| `frontend/src/sun.ts`, `sky.ts` | 해와 달의 위치 계산, 낮과 밤과 도시 불빛, 지구본 뒤의 별과 해와 달 |
+| `frontend/src/links.ts` | 같은 사건에 함께 나온 나라를 띄운 포물선으로 잇는다. 평소에는 많은 짝 15개, 사건을 펼치면 그 사건의 나라만 |
+| `frontend/src/Flag.tsx` | 나라는 국기(`public/flags`), 국내 지역은 깃발(`public/marks`). 없으면 시도, 태극기 순으로 대신한다 |
 | `frontend/src/StoryList.tsx`, `StoryDetail.tsx` | 사건 목록(지역, 미확정, 검색이 함께 씀)과 상세 |
 | `frontend/src/ReportForm.tsx`, `PlacePicker.tsx` | 위치 신고와 맞는 장소 고르기 |
 
@@ -60,14 +66,21 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 - 장소를 정하지 못한 사건 중 후보 지명이 있으면 `hold`, 없으면 `none`이다.
 - 날짜는 기사의 발행 시각이 아니라 수집 시각으로 나눈다.
 - 지도에서 원을 누르면 그 지도의 `level`을 `map_level`로 보낸다. 그래야 원의 숫자와 목록의 사건 수가 같다. `test_stories.py`가 모든 원에서 확인한다.
+- 점이 있는 곳은 점 옆에 이름이 나오므로 배경 지도의 지명을 숨긴다(`mapStyle.ts`의 `pinned`).
+- `category`, `/api/links`, `/api/stories/{id}/countries`는 Notion 명세서에 없다(`docs/api.md`). 분류를 더하거나 바꾸면 `news_categories.py`, `schemas.py`, `api.ts`를 함께 고친다.
+- 나라 연결은 기사에 이름이 나온 나라를 모두 잇는다. 사건이 일어난 나라라는 뜻은 아니다.
+- 조회 범위를 바꾸면 `routes.py`의 `SELECTABLE_DAYS`와 수집기의 `HISTORY_DAYS`를 함께 바꾼다.
+- 낮과 밤은 고른 날짜가 아니라 늘 지금 시각이다. 국내로 확대하면 그늘이 사라진다.
 - `is_fallback`은 더 자세한 위치를 모르는 사건을 모은 원이다. 점선 원으로 그린다.
+- 이름표가 겹치면 사건이 많은 쪽만 보인다(`dot.ts`의 `hideOverlaps`). 가려진 것은 마우스를 올리면 나온다.
+- 위성 사진과 밤은 확대 4.5부터 흐려져 6에서 사라지고, 그 아래의 배경 지도가 드러난다.
 - `/api/stories/unplaced`는 `/api/stories/{id}`보다 먼저 등록해야 한다.
 - 지도 응답만 장소 단위의 이름이 `place_level`이고, 다른 응답은 `level`이다.
 
 ## 이어서 할 일
 
 1. 신고를 DB에 저장한다. 지금은 메모리에만 있어 서버를 끄면 사라진다. 명세서는 로그인 없이 받지만 `reports`는 회원 번호가 꼭 있어야 해서, 팀원과 표를 먼저 고친다.
-2. 장소 번호를 바꿀 때는 `backend/places.json`, `frontend/public/korea-*.geojson`의 `id`, `tests/fake_data.py`, 테스트를 함께 고친다.
+2. 장소 번호를 바꿀 때는 `backend/places.json`, `frontend/public/korea-*.geojson`의 `id`(지명은 `korea-labels.geojson`), `tests/fake_data.py`, 테스트를 함께 고친다.
 3. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
 4. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
 

@@ -13,7 +13,7 @@
   "data": null,
   "error": {
     "code": "INVALID_DATE_RANGE",
-    "message": "조회 가능한 날짜는 오늘을 포함한 최근 30일입니다."
+    "message": "조회 가능한 날짜는 오늘을 포함한 최근 7일입니다."
   }
 }
 ```
@@ -29,7 +29,7 @@
 
 | 상태 | 코드 | 언제 |
 | --- | --- | --- |
-| 400 | `INVALID_DATE_RANGE` | 날짜가 최근 30일 밖(미래 포함) |
+| 400 | `INVALID_DATE_RANGE` | 날짜가 최근 7일 밖(미래 포함) |
 | 400 | `INVALID_CURSOR` | 커서가 잘못됐거나 조회 조건이 달라짐 |
 | 401 | `UNAUTHORIZED` | 관리자 키가 없거나 틀림 |
 | 404 | `NOT_FOUND` | 없는 장소, 사건, 기사, 신고 |
@@ -48,11 +48,28 @@
 - **Article:** `id`, `title`, `outlet_name`, `url`, `seen_at`, `published_at`(null 가능), `place_status`, `place`(null 가능)
 - **PageInfo:** `limit`, `next_cursor`(없으면 null), `has_more`
 
+### 명세서와 다른 것
+
+2027-01-01에 팀이 정한 것입니다. **Notion 명세서에는 아직 없어 함께 고쳐야 합니다.**
+
+- 조회 범위를 30일에서 7일로 줄였습니다. 아래 표에도 7일로 적었습니다.
+- `GET /api/stories/{id}/countries?date=`: 사건의 기사에 나온 나라들. 응답은 `{"items": [Place, ...]}`이고 대표 장소의 나라가 맨 앞입니다. 없는 사건은 404입니다. 지도에서 나라를 포물선으로 잇는 데 씁니다.
+- `GET /api/links?date=&category=`: 같은 사건에 함께 나온 나라의 짝. 사건이 많은 순서로 15개까지입니다. 응답은 `/api/map`처럼 `date`, `from`, `to`가 있고 `items`는 `[{"places": [Place, Place], "story_count": 3}, ...]`입니다. 지도에 기본으로 그리는 포물선에 씁니다.
+- 요청값 `category`: 아래와 같습니다.
+
+### 명세서에 없는 요청값: `category`
+
+분류 탭을 만들며 더했습니다. 응답의 모양은 바뀌지 않습니다.
+
+- 받는 곳: `/api/map`, `/api/links`, `/api/places/{id}/stories`, `/api/stories/unplaced`, `/api/search`
+- 값: `politics`, `economy`, `society`, `culture`, `science_tech`, `sports`, `other`. 생략하면 전체이고, 다른 값은 422입니다.
+- 사건의 분류(`stories.category`)로 거릅니다. 값은 `backend/news_categories.py`가 정합니다.
+
 ## API-01 `GET /api/map` 지역별 사건 집계
 
 | 위치 | 이름 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 30일. 생략하면 오늘 |
+| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 7일. 생략하면 오늘 |
 | query | `level` | 아니요 | `country`(기본), `sido`, `sigungu` |
 
 ```json
@@ -95,17 +112,17 @@
 
 ## API-02 `GET /api/dates` 날짜 목록
 
-요청값은 없습니다. `dates`는 **정확히 30개**이고 오래된 날짜부터입니다(아래 예시는 가운데 28개를 줄임).
+요청값은 없습니다. `dates`는 **정확히 7개**이고 오래된 날짜부터입니다(아래 예시는 가운데 5개를 줄임).
 
 ```json
 {
   "success": true,
   "data": {
-    "available_from": "2026-12-02",
+    "available_from": "2026-12-25",
     "available_to": "2026-12-31",
     "timezone": "Asia/Seoul",
     "dates": [
-      { "date": "2026-12-02", "story_count": 0, "article_count": 0, "coverage_status": "pending" },
+      { "date": "2026-12-25", "story_count": 0, "article_count": 0, "coverage_status": "pending" },
       { "date": "2026-12-31", "story_count": 2, "article_count": 3, "coverage_status": "partial" }
     ]
   },
@@ -120,7 +137,7 @@
 | 위치 | 이름 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | path | `id` | 예 | 장소 번호. `KR-26` |
-| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 30일. 생략하면 오늘 |
+| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 7일. 생략하면 오늘 |
 | query | `map_level` | 아니요 | `country`, `sido`, `sigungu`. 지도에서 누른 원과 같은 사건만. 없으면 하위 지역 포함 |
 | query | `limit` | 아니요 | 기본 20, 1~50 |
 | query | `cursor` | 아니요 | 이전 응답의 `next_cursor`. 첫 페이지는 생략 |
@@ -179,7 +196,7 @@
 | 위치 | 이름 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | path | `id` | 예 | 사건 번호 |
-| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 30일. 생략하면 오늘 |
+| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 7일. 생략하면 오늘 |
 | query | `limit` | 아니요 | 기본 20, 1~50 |
 | query | `cursor` | 아니요 | 이전 응답의 `next_cursor`. 첫 페이지는 생략 |
 
@@ -260,7 +277,7 @@
 
 | 위치 | 이름 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 30일. 생략하면 오늘 |
+| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 7일. 생략하면 오늘 |
 | query | `status` | 아니요 | `none`, `hold`. 생략하면 둘 다 |
 | query | `limit` | 아니요 | 기본 20, 1~50 |
 | query | `cursor` | 아니요 | 이전 응답의 `next_cursor`. 첫 페이지는 생략 |
@@ -304,7 +321,7 @@
 | 위치 | 이름 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | query | `q` | 예 | 앞뒤 공백을 뺀 2~50자 |
-| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 30일. 생략하면 오늘 |
+| query | `date` | 아니요 | `YYYY-MM-DD`. 한국 시간 기준 최근 7일. 생략하면 오늘 |
 | query | `limit` | 아니요 | 기본 20, 1~50 |
 | query | `cursor` | 아니요 | 이전 응답의 `next_cursor`. 첫 페이지는 생략 |
 
@@ -437,7 +454,7 @@
     "article_count_24h": 3,
     "story_count_24h": 2,
     "pending_file_count": 120,
-    "available_from": "2026-12-02",
+    "available_from": "2026-12-25",
     "available_to": "2026-12-31",
     "backfill_status": "running",
     "stale": false,

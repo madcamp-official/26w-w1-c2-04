@@ -10,7 +10,8 @@ PlaceStatus = Literal["located", "none", "hold"]  # 장소 확정 / 장소 없�
 PlaceLevel = Literal["country", "sido", "sigungu", "city"]
 # 그 날짜의 뉴스를 얼마나 모았는지: 모두 / 일부 / 아직
 CoverageStatus = Literal["complete", "partial", "pending"]
-
+# 정치, 경제, 사회, 문화, 과학·기술, 스포츠, 기타. 기사를 나누는 일은 news_categories.py가 한다
+Category = Literal["politics", "economy", "society", "culture", "science_tech", "sports", "other"]
 
 T = TypeVar("T")
 
@@ -120,6 +121,21 @@ class PlaceStoriesData(DayData):
     total_count: int
     items: list[StorySummary]
     page: PageInfo
+
+
+class StoryCountriesData(BaseModel):
+    items: list[Place]
+
+
+class CountryLink(BaseModel):
+    """같은 사건에 함께 나온 두 나라"""
+
+    places: tuple[Place, Place]
+    story_count: int
+
+
+class CountryLinksData(DayData):
+    items: list[CountryLink]
 
 
 class UnplacedData(DayData):

@@ -25,7 +25,12 @@ export function levelOfZoom(zoom: number): MapLevel {
 }
 
 // 검색 결과로 옮겨 갈 때, 장소가 넓을수록 덜 확대한다.
-export const FOCUS_ZOOM: Record<PlaceLevel, number> = { country: 3.5, sido: 7, sigungu: 9, city: 9 }
+export const FOCUS_ZOOM: Record<PlaceLevel, number> = {
+  country: 3.5,
+  sido: 7,
+  sigungu: 9,
+  city: 9,
+}
 
 /** 지도가 움직여 갈 곳. 같은 장소를 다시 골라도 움직이도록 매번 새 객체로 만든다. */
 export interface Focus {
@@ -74,7 +79,13 @@ const RENAME = {
   도쿄도: '도쿄',
   황해: '서해',
 }
-const MAP_NAME: ExpressionSpecification = ['coalesce', ['get', 'name:ko'], ['get', 'name:en'], ['get', 'name'], '']
+const MAP_NAME: ExpressionSpecification = [
+  'coalesce',
+  ['get', 'name:ko'],
+  ['get', 'name:en'],
+  ['get', 'name'],
+  '',
+]
 const KOREAN_NAME: ExpressionSpecification = [
   'coalesce',
   ['get', MAP_NAME, ['literal', RENAME]],
@@ -84,7 +95,7 @@ const KOREAN_NAME: ExpressionSpecification = [
 // 강은 선으로도 들어 있어, 면으로 된 물만 골라 칠한다.
 const IS_AREA: ExpressionSpecification = ['==', ['geometry-type'], 'Polygon']
 
-const FONT = ['Noto Sans KR', 'Malgun Gothic'] // 글꼴 파일 없이 컴퓨터에 있는 글꼴로 그린다
+const FONT = ['Pretendard Variable', 'Malgun Gothic']
 const HALO = { 'text-halo-color': '#050d1c', 'text-halo-width': 1.4 }
 
 // 국내 지명은 korea-labels가 맡으므로, 확대하면 지도 자료의 국내 도시 이름을 뺀다.
@@ -94,17 +105,46 @@ const OUTSIDE_KOREA: ExpressionSpecification = [
     'within',
     {
       type: 'Polygon',
-      coordinates: [[[125.5, 33], [129.2, 33.9], [131, 37], [128.4, 38.6], [126.6, 37.8], [124.5, 38], [125.5, 33]]],
+      coordinates: [
+        [
+          [125.5, 33],
+          [129.2, 33.9],
+          [131, 37],
+          [128.4, 38.6],
+          [126.6, 37.8],
+          [124.5, 38],
+          [125.5, 33],
+        ],
+      ],
     },
   ],
 ]
 
 // 확대 4.5부터 흐려져 6에서 사라진다.
-const FADE_OUT: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 4.5, 1, 6, 0]
+const FADE_OUT: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  4.5,
+  1,
+  6,
+  0,
+]
 
 // 도로는 멀리서는 고속도로만, 가까이서는 국도와 지방도까지 보인다. 아래에 어두운 색을 먼저 깔아 테두리를 만든다.
-function road(id: string, source: string, kind: string, minzoom: number, color: string, width: number): LayerSpecification[] {
-  const line = (name: string, lineColor: string, extra: number): LayerSpecification => ({
+function road(
+  id: string,
+  source: string,
+  kind: string,
+  minzoom: number,
+  color: string,
+  width: number,
+): LayerSpecification[] {
+  const line = (
+    name: string,
+    lineColor: string,
+    extra: number,
+  ): LayerSpecification => ({
     id: name,
     type: 'line',
     source,
@@ -114,18 +154,36 @@ function road(id: string, source: string, kind: string, minzoom: number, color: 
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': lineColor,
-      'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], minzoom, 0.4 + extra, 12, width + extra],
+      'line-width': [
+        'interpolate',
+        ['exponential', 1.5],
+        ['zoom'],
+        minzoom,
+        0.4 + extra,
+        12,
+        width + extra,
+      ],
     },
   })
   return [line(`${id}-edge`, '#0c1829', 1), line(id, color, 0)]
 }
 
 /** 지명 하나하나를 쓰는 레이어. 자리가 모자라면 서로 겹치지 않게 알아서 숨는다. */
-function label(layer: Omit<SymbolLayerSpecification, 'type'>, size: number, color = TEXT): LayerSpecification {
+function label(
+  layer: Omit<SymbolLayerSpecification, 'type'>,
+  size: number,
+  color = TEXT,
+): LayerSpecification {
   return {
     ...layer,
     type: 'symbol',
-    layout: { 'text-field': KOREAN_NAME, 'text-font': FONT, 'text-size': size, 'text-max-width': 7, ...layer.layout },
+    layout: {
+      'text-field': KOREAN_NAME,
+      'text-font': FONT,
+      'text-size': size,
+      'text-max-width': 7,
+      ...layer.layout,
+    },
     paint: { 'text-color': color, ...HALO },
   }
 }
@@ -137,7 +195,13 @@ const notPinned = (value: ExpressionSpecification): ExpressionSpecification => [
 ]
 
 /** 국내 시도·시군구 이름 */
-function koreaLabel(id: string, minzoom: number, maxzoom: number, size: number, filter: ExpressionSpecification) {
+function koreaLabel(
+  id: string,
+  minzoom: number,
+  maxzoom: number,
+  size: number,
+  filter: ExpressionSpecification,
+) {
   return label(
     {
       id,
@@ -155,13 +219,18 @@ function koreaLabel(id: string, minzoom: number, maxzoom: number, size: number, 
 // 뒤에 적은 레이어가 위에 그려진다.
 export const mapStyle: StyleSpecification = {
   version: 8,
+  // 지도 안의 지명도 화면과 같은 글꼴 파일로 그린다.
+  'font-faces': {
+    'Pretendard Variable': `${location.origin}/fonts/PretendardVariable.woff2`,
+  },
   state: { pinned: { default: [] } },
   sources: {
     world: {
       type: 'vector',
       tiles: [`${location.origin}/tiles/{z}/{x}/{y}`],
       maxzoom: 6,
-      attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap</a>',
+      attribution:
+        '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap</a>',
     },
     korea: {
       type: 'vector',
@@ -190,7 +259,13 @@ export const mapStyle: StyleSpecification = {
   layers: [
     // 땅과 바다
     { id: 'sea', type: 'background', paint: { 'background-color': WATER } },
-    { id: 'land', type: 'fill', source: 'world', 'source-layer': 'earth', paint: { 'fill-color': LAND } },
+    {
+      id: 'land',
+      type: 'fill',
+      source: 'world',
+      'source-layer': 'earth',
+      paint: { 'fill-color': LAND },
+    },
     {
       id: 'water',
       type: 'fill',
@@ -199,9 +274,27 @@ export const mapStyle: StyleSpecification = {
       filter: IS_AREA,
       paint: { 'fill-color': WATER },
     },
-    { id: 'korea-land', type: 'fill', source: 'korea', 'source-layer': 'earth', paint: { 'fill-color': LAND } },
-    { id: 'landcover', type: 'fill', source: 'world', 'source-layer': 'landcover', paint: { 'fill-color': LAND_COLOR } },
-    { id: 'korea-landuse', type: 'fill', source: 'korea', 'source-layer': 'landuse', paint: { 'fill-color': LAND_COLOR } },
+    {
+      id: 'korea-land',
+      type: 'fill',
+      source: 'korea',
+      'source-layer': 'earth',
+      paint: { 'fill-color': LAND },
+    },
+    {
+      id: 'landcover',
+      type: 'fill',
+      source: 'world',
+      'source-layer': 'landcover',
+      paint: { 'fill-color': LAND_COLOR },
+    },
+    {
+      id: 'korea-landuse',
+      type: 'fill',
+      source: 'korea',
+      'source-layer': 'landuse',
+      paint: { 'fill-color': LAND_COLOR },
+    },
     {
       id: 'korea-water',
       type: 'fill',
@@ -225,7 +318,11 @@ export const mapStyle: StyleSpecification = {
       type: 'raster',
       source: 'day',
       maxzoom: 6,
-      paint: { 'raster-opacity': FADE_OUT, 'raster-saturation': 0.15, 'raster-brightness-min': 0.04 },
+      paint: {
+        'raster-opacity': FADE_OUT,
+        'raster-saturation': 0.15,
+        'raster-brightness-min': 0.04,
+      },
     },
 
     // 길
@@ -236,7 +333,11 @@ export const mapStyle: StyleSpecification = {
       'source-layer': 'roads',
       minzoom: 9,
       filter: ['==', ['get', 'kind'], 'rail'],
-      paint: { 'line-color': '#4b5d73', 'line-width': 1.2, 'line-dasharray': [4, 2] },
+      paint: {
+        'line-color': '#4b5d73',
+        'line-width': 1.2,
+        'line-dasharray': [4, 2],
+      },
     },
     ...road('major-road', 'korea', 'major_road', 9, '#4a6079', 3),
     ...road('highway', 'korea', 'highway', 7, '#b98f45', 4),
@@ -248,21 +349,33 @@ export const mapStyle: StyleSpecification = {
       source: 'world',
       'source-layer': 'boundaries',
       filter: ['==', ['get', 'kind'], 'country'],
-      paint: { 'line-color': '#5fe3ee', 'line-width': 0.8, 'line-opacity': 0.6 },
+      paint: {
+        'line-color': '#5fe3ee',
+        'line-width': 0.8,
+        'line-opacity': 0.6,
+      },
     },
     {
       id: 'sigungu-border',
       type: 'line',
       source: 'sigungu',
       minzoom: SIGUNGU_ZOOM,
-      paint: { 'line-color': '#4a8fa3', 'line-width': 0.8, 'line-dasharray': [3, 2] },
+      paint: {
+        'line-color': '#4a8fa3',
+        'line-width': 0.8,
+        'line-dasharray': [3, 2],
+      },
     },
     {
       id: 'sido-border',
       type: 'line',
       source: 'sido',
       minzoom: SIDO_ZOOM,
-      paint: { 'line-color': '#4fc3d0', 'line-width': 1.2, 'line-opacity': 0.8 },
+      paint: {
+        'line-color': '#4fc3d0',
+        'line-width': 1.2,
+        'line-opacity': 0.8,
+      },
     },
 
     // 밤인 곳의 그늘과 도시 불빛
@@ -303,7 +416,11 @@ export const mapStyle: StyleSpecification = {
         id: 'label-sea',
         source: 'world',
         'source-layer': 'water',
-        filter: ['in', ['get', 'kind'], ['literal', ['ocean', 'sea', 'bay', 'strait', 'lake']]],
+        filter: [
+          'in',
+          ['get', 'kind'],
+          ['literal', ['ocean', 'sea', 'bay', 'strait', 'lake']],
+        ],
       },
       12,
       WATER_TEXT,
@@ -314,7 +431,12 @@ export const mapStyle: StyleSpecification = {
         source: 'world',
         'source-layer': 'places',
         minzoom: 2.5,
-        filter: ['all', ['==', ['get', 'kind'], 'locality'], ['any', ['<', ['zoom'], SIDO_ZOOM], OUTSIDE_KOREA], notPinned(KOREAN_NAME)],
+        filter: [
+          'all',
+          ['==', ['get', 'kind'], 'locality'],
+          ['any', ['<', ['zoom'], SIDO_ZOOM], OUTSIDE_KOREA],
+          notPinned(KOREAN_NAME),
+        ],
         layout: { 'symbol-sort-key': ['-', 0, ['get', 'population_rank']] },
       },
       11,
@@ -325,7 +447,11 @@ export const mapStyle: StyleSpecification = {
         source: 'world',
         'source-layer': 'places',
         maxzoom: SIGUNGU_ZOOM,
-        filter: ['all', ['==', ['get', 'kind'], 'country'], notPinned(KOREAN_NAME)],
+        filter: [
+          'all',
+          ['==', ['get', 'kind'], 'country'],
+          notPinned(KOREAN_NAME),
+        ],
         layout: { 'symbol-sort-key': ['-', 0, ['get', 'population_rank']] },
       },
       13,
@@ -337,8 +463,16 @@ export const mapStyle: StyleSpecification = {
       ['==', ['slice', ['get', 'name'], -1], '시'],
       ['!=', ['get', 'name'], '세종시'], // 시도 이름 '세종'과 겹친다
     ]),
-    koreaLabel('label-sido', SIDO_ZOOM, SIGUNGU_ZOOM, 14, ['==', ['get', 'level'], 'sido']),
-    koreaLabel('label-sigungu', SIGUNGU_ZOOM, 24, 13, ['==', ['get', 'level'], 'sigungu']),
+    koreaLabel('label-sido', SIDO_ZOOM, SIGUNGU_ZOOM, 14, [
+      '==',
+      ['get', 'level'],
+      'sido',
+    ]),
+    koreaLabel('label-sigungu', SIGUNGU_ZOOM, 24, 13, [
+      '==',
+      ['get', 'level'],
+      'sigungu',
+    ]),
   ],
 }
 

@@ -35,7 +35,7 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 구조
 
-웹 서버는 `app.main:app` 하나다. 뉴스 수집(`collector.py`)은 따로 실행하고, 둘은 DB로만 이어진다. DB와 수집기는 VM에서 계속 돌고, PC에서는 SSH로 이어 쓴다(`README.md`). `routers/`(로그인, 북마크, `/api/news`)는 화면에서 쓸 때까지 연결하지 않는다.
+웹 서버는 `app.main:app` 하나다. 뉴스 수집(`collector.py`)은 따로 실행하고, 둘은 DB로만 이어진다. DB와 수집기는 VM에서 계속 돌고, PC에서는 SSH로 이어 쓴다(`README.md`). `routers/`의 로그인·북마크·기사·DB 신고 API도 같은 웹 서버에 연결되어 있다. 웹 서버 시작 시 신고 마이그레이션을 적용한다.
 
 요청 하나는 `App.tsx` → `useApi.ts` → `routes.py` → `repository.py` → `queries.py` 순서로 흐른다.
 
@@ -65,6 +65,7 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 - 사건 번호는 DB의 UUID를 정수로 바꾼 값이다. 명세서의 번호가 숫자이기 때문이다.
 - 장소를 정하지 못한 사건 중 후보 지명이 있으면 `hold`, 없으면 `none`이다.
 - 날짜는 기사의 발행 시각이 아니라 수집 시각으로 나눈다.
+- 날짜 범위와 SQL 수집 시각은 `backend/news_dates.py`를 지도와 기사 API가 함께 사용한다. 기본값은 오늘, 범위는 최근 7일이다.
 - 지도에서 원을 누르면 그 지도의 `level`을 `map_level`로 보낸다. 그래야 원의 숫자와 목록의 사건 수가 같다. `test_stories.py`가 모든 원에서 확인한다.
 - 점이 있는 곳은 점 옆에 이름이 나오므로 배경 지도의 지명을 숨긴다(`mapStyle.ts`의 `pinned`).
 - `category`, `/api/links`, `/api/stories/{id}/countries`는 Notion 명세서에 없다(`docs/api.md`). 분류를 더하거나 바꾸면 `news_categories.py`, `schemas.py`, `api.ts`를 함께 고친다.
@@ -79,7 +80,7 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 이어서 할 일
 
-1. 신고를 DB에 저장한다. 지금은 메모리에만 있어 서버를 끄면 사라진다. 명세서는 로그인 없이 받지만 `reports`는 회원 번호가 꼭 있어야 해서, 팀원과 표를 먼저 고친다.
+1. 신고는 `routers/reports.py`에서 DB에 저장한다. 메모리 신고 경로를 다시 추가하지 않는다. 관리자 검토에는 서버의 `ADMIN_KEY`가 필요하며 프론트엔드로 보내지 않는다.
 2. 장소 번호를 바꿀 때는 `backend/places.json`, `frontend/public/korea-*.geojson`의 `id`(지명은 `korea-labels.geojson`), `tests/fake_data.py`, 테스트를 함께 고친다.
 3. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
 4. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.

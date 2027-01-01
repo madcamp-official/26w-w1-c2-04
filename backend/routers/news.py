@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from db import get_db
 from news_locations import BY_ID, LOCATIONS, public_locations
 from schemas import NewsArticle, NewsPage
+from news_dates import SEEN_AT, day_range
 
 
 router = APIRouter(
@@ -14,11 +15,7 @@ router = APIRouter(
     tags=["News"]
 )
 
-KST = timezone(timedelta(hours=9))
-
-ARTICLE_DATE = """
-    COALESCE(a.published_at, a.observed_at, a.collected_at)
-"""
+ARTICLE_DATE = SEEN_AT
 
 ARTICLE_SELECT = """
     SELECT a.*, COALESCE((
@@ -35,25 +32,11 @@ ARTICLE_SELECT = """
 
 def date_filter(selected_date):
 
-    today = datetime.now(KST).date()
-    earliest = today - timedelta(days=29)
-
-    if (
-        selected_date is not None
-        and not earliest <= selected_date <= today
-    ):
-        raise HTTPException(
-            422,
-            "최근 30일 이내의 날짜를 선택하세요."
-        )
-
-    start = selected_date or earliest
-    end = (selected_date or today) + timedelta(days=1)
-
-    return (
-        datetime.combine(start, time.min, KST),
-        datetime.combine(end, time.min, KST)
-    )
+    try:
+        _, start, end = day_range(selected_date, datetime.now(timezone.utc))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    return start, end
 
 
 def region_column(code):

@@ -4,6 +4,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from db import connect
+from news_dates import SEEN_AT
 
 from .schemas import Category, PlaceStatus
 
@@ -30,7 +31,6 @@ class StoryRow:
 
 
 # 수집 시각. GDELT 기사는 파일의 시각(observed_at), RSS 기사는 저장한 시각(collected_at)이다.
-SEEN_AT = "date_trunc('second', LEAST(a.observed_at, a.collected_at))"
 
 # 대표 장소가 있으면 located, 후보만 있고 정하지 못했으면 hold, 후보도 없으면 none
 STORY_COLUMNS = """

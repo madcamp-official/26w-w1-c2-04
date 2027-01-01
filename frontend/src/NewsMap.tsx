@@ -23,7 +23,17 @@ interface Props {
 const startZoom = (globe: boolean) => (globe ? 2.3 : 1.5)
 
 export default function NewsMap(props: Props) {
-  const { globe, night, places, selectedId, focus, links, linked, onLevelChange, onSelect } = props
+  const {
+    globe,
+    night,
+    places,
+    selectedId,
+    focus,
+    links,
+    linked,
+    onLevelChange,
+    onSelect,
+  } = props
   const containerRef = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibreMap | null>(null)
 
@@ -36,13 +46,19 @@ export default function NewsMap(props: Props) {
       container: containerRef.current!,
       style: globe ? globeStyle : mapStyle,
       center: [127, 25],
-      zoom: startZoom(globe),
+      // 작은 화면에서도 처음에는 지구 전체가 들어오도록 시작 배율만 맞춘다.
+      zoom:
+        startZoom(globe) +
+        Math.log2(Math.min(1, containerRef.current!.clientWidth / 760)),
       maxZoom: 12,
       dragRotate: false,
       maxPitch: 0, // 지도가 기울지 않게 한다
     })
     newMap.touchZoomRotate.disableRotation()
-    newMap.addControl(new NavigationControl({ showCompass: false }), 'bottom-left')
+    newMap.addControl(
+      new NavigationControl({ showCompass: false }),
+      'bottom-left',
+    )
     newMap.on('style.load', () => setMap(newMap)) // 배경 지도를 읽은 뒤에 점을 찍는다
     return () => newMap.remove()
   }, [globe])
@@ -83,7 +99,12 @@ export default function NewsMap(props: Props) {
       map.flyTo({ center: viewOf(linked), zoom: startZoom(globe) })
     }
     const [first, ...others] = linked
-    return addLinks(map, others.map((other) => ({ places: [first, other], story_count: 1 })), globe, true)
+    return addLinks(
+      map,
+      others.map((other) => ({ places: [first, other], story_count: 1 })),
+      globe,
+      true,
+    )
   }, [map, globe, linked])
 
   useEffect(() => {
@@ -93,11 +114,22 @@ export default function NewsMap(props: Props) {
   // 장소 목록이나 고른 장소가 바뀔 때마다 점을 다시 찍는다.
   useEffect(() => {
     if (!map) return
-    map.setGlobalStateProperty('pinned', places.flatMap((place) => [place.id, place.name]))
+    map.setGlobalStateProperty(
+      'pinned',
+      places.flatMap((place) => [place.id, place.name]),
+    )
     // 고른 장소, 사건이 많은 장소 순으로 이름표 자리를 준다.
-    const first = (place: MapPlace) => (place.id === selectedId ? Infinity : place.story_count)
+    const first = (place: MapPlace) =>
+      place.id === selectedId ? Infinity : place.story_count
     const sorted = [...places].sort((a, b) => first(b) - first(a))
-    const dots = sorted.map((place) => createDot(place, place.id === selectedId, (p) => handleSelect(p)))
+    const dots = sorted.map((place, index) =>
+      createDot(
+        place,
+        place.id === selectedId,
+        (p) => handleSelect(p),
+        index < 3 && place.story_count >= 10,
+      ),
+    )
     const markers = sorted.map(({ lng, lat }, i) =>
       new Marker({ element: dots[i] }).setLngLat([lng, lat]).addTo(map),
     )

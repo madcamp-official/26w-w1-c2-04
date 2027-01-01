@@ -19,7 +19,7 @@ export default function DateTabs({ dates, selected, onSelect }: Props) {
           onClick={() => onSelect(date)}
         >
           {shortDate(date)}
-          <small>{coverage_status === 'pending' ? '수집 전' : `${story_count}건`}</small>
+          <small>{coverage_status === 'pending' ? '준비 중' : `${story_count}건`}</small>
         </button>
       ))}
     </div>

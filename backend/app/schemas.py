@@ -1,9 +1,9 @@
 """API가 주고받는 데이터의 모양. 팀 API 명세서 v1.1과 이름을 똑같이 맞춘다."""
 import datetime as dt
-from typing import Generic, Literal, TypeVar
+from typing import Annotated, Generic, Literal, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 MapLevel = Literal["country", "sido", "sigungu"]
 PlaceStatus = Literal["located", "none", "hold"]  # 장소 확정 / 장소 없음 / 보류
@@ -146,3 +146,28 @@ class SearchData(DayData):
     total_count: int
     items: list[SearchItem]
     page: PageInfo
+
+
+class PlaceMatch(BaseModel):
+    place: Place
+    display_name: str  # 상위 지역을 붙인 이름. "중구"가 어느 도시인지 구분한다.
+    matched_alias: str | None  # 별칭으로 찾았으면 그 별칭
+
+
+class PlaceSearchData(BaseModel):
+    q: str
+    items: list[PlaceMatch]
+
+
+class ReportRequest(BaseModel):
+    article_id: UUID
+    # 지역이 틀림 / 장소가 없는 기사 / 여러 곳이라 애매함 / 기타
+    reason_type: Literal["wrong_region", "no_location", "ambiguous", "other"]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    suggested_place_id: str | None = None
+
+
+class ReportData(BaseModel):
+    id: str
+    status: Literal["open"]
+    created_at: dt.datetime

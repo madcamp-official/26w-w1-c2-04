@@ -7,7 +7,8 @@
 """
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from uuid import UUID
 
 from .fake_data import FAKE_DAYS, STORIES, FakeArticle, FakeStory, fake_articles
 from .pagination import Position
@@ -18,6 +19,9 @@ from .schemas import (
     MapLevel,
     MapPlace,
     Place,
+    PlaceMatch,
+    ReportData,
+    ReportRequest,
     SearchItem,
     StorySummary,
     TopStory,
@@ -206,3 +210,53 @@ def search_stories(
                 )
             )
     return len(found), *_cut(found, lambda item: story_position(item.story), limit, after)
+
+
+def search_places(q: str, limit: int) -> list[PlaceMatch]:
+    """이름이나 별칭으로 장소를 찾는다. 똑같은 이름, 앞부분이 같은 이름, 일부가 같은 이름 순서."""
+    word = q.casefold()
+
+    def rank(name: str) -> int:
+        name = name.casefold()
+        if name == word:
+            return 0
+        if name.startswith(word):
+            return 1
+        return 2 if word in name else 3  # 3은 맞지 않음
+
+    found = []
+    for record in PLACES.values():
+        # 이름과 별칭 중 가장 잘 맞는 것을 고른다. 같으면 앞에 있는 이름이 이긴다.
+        best = min([record.name, *record.aliases], key=rank)
+        if rank(best) < 3:
+            found.append((rank(best), record.name, record.id, best, record))
+    found.sort(key=lambda item: item[:3])
+    return [
+        PlaceMatch(
+            place=get_place(record.id),
+            display_name=record.display_name,
+            matched_alias=None if best == record.name else best,
+        )
+        for _, _, _, best, record in found[:limit]
+    ]
+
+
+def article_exists(article_id: UUID, today: Period) -> bool:
+    for days_ago in range(FAKE_DAYS):
+        shift = timedelta(days=days_ago)
+        period = Period(today.start - shift, today.end - shift, today.now)
+        if any(a.id == article_id for story in STORIES for a in _articles_of(story, period)):
+            return True
+    return False
+
+
+# DB가 생기기 전까지 신고를 기억해 두는 곳. 서버를 끄면 사라진다.
+_reports: list[tuple[ReportData, ReportRequest]] = []
+
+
+def add_report(report: ReportRequest, now: datetime) -> ReportData:
+    saved = ReportData(
+        id=str(len(_reports) + 1), status="open", created_at=now.replace(microsecond=0)
+    )
+    _reports.append((saved, report))
+    return saved

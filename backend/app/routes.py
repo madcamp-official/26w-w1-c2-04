@@ -3,12 +3,13 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import StringConstraints
 
 from . import repository
 from .errors import ApiError
 from .pagination import Position, decode_cursor, encode_cursor
+from .rate_limit import check_report_limit
 from .repository import Period
 from .schemas import (
     ApiResponse,
@@ -17,7 +18,10 @@ from .schemas import (
     MapData,
     MapLevel,
     PageInfo,
+    PlaceSearchData,
     PlaceStoriesData,
+    ReportData,
+    ReportRequest,
     SearchData,
     StoryDetailData,
     UnplacedData,
@@ -214,3 +218,25 @@ def search(
             page=page.info(last, has_more, scope),
         )
     )
+
+
+@router.get("/places")
+def search_places(
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50), Query()],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> ApiResponse[PlaceSearchData]:
+    """장소 이름 찾기. 위치 신고에서 맞는 장소를 고를 때 쓴다."""
+    return ApiResponse(data=PlaceSearchData(q=q, items=repository.search_places(q, limit)))
+
+
+@router.post("/reports", status_code=201)
+def create_report(report: ReportRequest, request: Request) -> ApiResponse[ReportData]:
+    """위치 오류 신고. 접수만 하고, 지도는 팀이 확인한 뒤에 바뀐다."""
+    now = dt.datetime.now(dt.UTC)
+    check_report_limit(request, now)
+    _, today = resolve_day(None, now)
+    if not repository.article_exists(report.article_id, today):
+        raise ApiError(404, "NOT_FOUND", "기사를 찾을 수 없습니다.")
+    if report.suggested_place_id and repository.get_place(report.suggested_place_id) is None:
+        raise ApiError(404, "NOT_FOUND", "제안한 장소를 찾을 수 없습니다.")
+    return ApiResponse(data=repository.add_report(report, now))

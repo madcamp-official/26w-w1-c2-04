@@ -6,6 +6,7 @@ import type {
   StyleSpecification,
   SymbolLayerSpecification,
 } from 'maplibre-gl'
+import { nightImage } from './sun'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { MapLevel, Place, PlaceLevel } from './api'
@@ -172,6 +173,8 @@ export const mapStyle: StyleSpecification = {
     },
     sigungu: { type: 'geojson', data: '/korea-sigungu.geojson' },
     labels: { type: 'geojson', data: '/korea-labels.geojson' },
+    // 세계 전체를 그린 그림 한 장. 조각으로 넣어야 북극과 남극까지 덮인다.
+    night: { type: 'raster', tiles: [nightImage(new Date())], tileSize: 256, maxzoom: 0 },
   },
   layers: [
     // 땅과 바다
@@ -240,6 +243,15 @@ export const mapStyle: StyleSpecification = {
       source: 'sido',
       minzoom: SIDO_ZOOM,
       paint: { 'line-color': '#8a8496', 'line-width': 1.2 },
+    },
+
+    // 밤인 곳의 그늘. 확대하면 지도를 읽기 쉽게 사라진다.
+    {
+      id: 'night',
+      type: 'raster',
+      source: 'night',
+      maxzoom: 6,
+      paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 4, 1, 6, 0], 'raster-fade-duration': 0 },
     },
 
     // 이름. 아래에 적은 것일수록 먼저 자리를 차지한다.
@@ -313,5 +325,5 @@ export const mapStyle: StyleSpecification = {
 export const globeStyle: StyleSpecification = {
   ...mapStyle,
   projection: { type: 'vertical-perspective' }, // 끝까지 확대해도 평면으로 바뀌지 않는 지구본
-  sky: { 'atmosphere-blend': 0.8 },
+  sky: { 'atmosphere-blend': 0.35 },
 }

@@ -52,6 +52,7 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 | `frontend/src/App.tsx` | 날짜, 지도 단계, 옆 칸의 상태를 모두 가진다 |
 | `frontend/src/NewsMap.tsx` | MapLibre 지구본과 핀, 평면 지도와 원. 확대 5 이상은 시도, 8 이상은 시군구 |
 | `frontend/src/mapStyle.ts`, `dot.ts` | 배경 지도의 색·길·지명과 확대 단계, 원과 핀 만들기 |
+| `frontend/src/sun.ts`, `stars.ts` | 지금 시각의 태양 위치로 낮과 밤을, 실제 별 목록(`stars.json`)으로 지구본 뒤의 별을 그린다 |
 | `frontend/src/StoryList.tsx`, `StoryDetail.tsx` | 사건 목록(지역, 미확정, 검색이 함께 씀)과 상세 |
 | `frontend/src/ReportForm.tsx`, `PlacePicker.tsx` | 위치 신고와 맞는 장소 고르기 |
 
@@ -62,6 +63,7 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 - 날짜는 기사의 발행 시각이 아니라 수집 시각으로 나눈다.
 - 지도에서 원을 누르면 그 지도의 `level`을 `map_level`로 보낸다. 그래야 원의 숫자와 목록의 사건 수가 같다. `test_stories.py`가 모든 원에서 확인한다.
 - 핀이 있는 곳은 핀 아래에 이름이 나오므로 배경 지도의 지명을 숨긴다(`mapStyle.ts`의 `pinned`).
+- 낮과 밤은 고른 날짜가 아니라 늘 지금 시각이다. 국내로 확대하면 그늘이 사라진다.
 - `is_fallback`은 더 자세한 위치를 모르는 사건을 모은 원이다. 점선 원으로 그린다.
 - `/api/stories/unplaced`는 `/api/stories/{id}`보다 먼저 등록해야 한다.
 - 지도 응답만 장소 단위의 이름이 `place_level`이고, 다른 응답은 `level`이다.

@@ -124,13 +124,19 @@ aside {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 4px #fff, 0 0 4px #fff;
 }
 
 /* 지구본 위에 떠 있는 핀 */
 
 .globe {
-  background: radial-gradient(circle, #24466b, #081120 75%);
+  background: #04070f;
+}
+
+.stars {
+  position: absolute;
+  width: 100%;
+  height: 100%;
 }
 
 /* 지구 뒤쪽에 있는 핀은 숨긴다. */

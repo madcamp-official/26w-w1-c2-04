@@ -4,6 +4,8 @@ import type { MapLevel, MapPlace } from './api'
 import { createDot, createPin } from './dot'
 import { FOCUS_ZOOM, globeStyle, levelOfZoom, mapStyle } from './mapStyle'
 import type { Focus } from './mapStyle'
+import { addStars } from './stars'
+import { showDayNight } from './sun'
 
 interface Props {
   globe: boolean // 지구본이면 true, 평면 지도면 false
@@ -37,6 +39,18 @@ export default function NewsMap({ globe, places, selectedId, focus, onLevelChang
     newMap.on('style.load', () => setMap(newMap)) // 배경 지도를 읽은 뒤에 핀을 꽂는다
     return () => newMap.remove()
   }, [globe])
+
+  // 낮과 밤은 1분마다 다시 그린다.
+  useEffect(() => {
+    if (!map) return
+    showDayNight(map)
+    const timer = setInterval(() => showDayNight(map), 60_000)
+    return () => clearInterval(timer)
+  }, [map])
+
+  useEffect(() => {
+    if (map && globe) return addStars(map)
+  }, [map, globe])
 
   // 확대·축소가 끝나면 알맞은 단계를 알려 준다. 단계가 그대로면 React가 다시 그리지 않는다.
   useEffect(() => {

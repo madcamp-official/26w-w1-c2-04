@@ -65,10 +65,10 @@ class MapTest(unittest.TestCase):
 
     def test_day_is_korean_midnight_to_midnight(self):
         now = dt.datetime(2026, 12, 31, 15, 30, tzinfo=dt.UTC)  # 한국은 이미 1월 1일
-        day, start, end = resolve_day(None, now)
+        day, period = resolve_day(None, now)
         self.assertEqual(day, dt.date(2027, 1, 1))
-        self.assertEqual(start, dt.datetime(2026, 12, 31, 15, tzinfo=dt.UTC))
-        self.assertEqual(end - start, dt.timedelta(days=1))
+        self.assertEqual(period.start, dt.datetime(2026, 12, 31, 15, tzinfo=dt.UTC))
+        self.assertEqual(period.end - period.start, dt.timedelta(days=1))
 
     def test_other_dates(self):
         yesterday = today() - dt.timedelta(days=1)

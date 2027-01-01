@@ -1,10 +1,12 @@
 """API가 주고받는 데이터의 모양. 팀 API 명세서 v1.1과 이름을 똑같이 맞춘다."""
 import datetime as dt
 from typing import Generic, Literal, TypeVar
+from uuid import UUID
 
 from pydantic import BaseModel
 
 MapLevel = Literal["country", "sido", "sigungu"]
+PlaceStatus = Literal["located", "none", "hold"]  # 장소 확정 / 장소 없음 / 보류
 PlaceLevel = Literal["country", "sido", "sigungu", "city"]
 # 그 날짜의 뉴스를 얼마나 모았는지: 모두 / 일부 / 아직
 CoverageStatus = Literal["complete", "partial", "pending"]
@@ -52,17 +54,95 @@ class MapPlace(BaseModel):
     top_story: TopStory
 
 
-class MapData(BaseModel):
-    level: MapLevel
+class DayData(BaseModel):
+    """고른 날짜와 그 구간. 날짜로 조회하는 응답이 함께 쓴다."""
+
     date: dt.date
     # from은 파이썬 예약어라 변수 이름으로 쓸 수 없어서, JSON으로 나갈 때만 from이 된다.
     from_: dt.datetime
     to: dt.datetime
-    last_updated_at: dt.datetime | None
-    coverage_status: CoverageStatus
-    places: list[MapPlace]
 
     model_config = {
         "alias_generator": lambda name: name.rstrip("_"),
         "populate_by_name": True,
     }
+
+
+class MapData(DayData):
+    level: MapLevel
+    last_updated_at: dt.datetime | None
+    coverage_status: CoverageStatus
+    places: list[MapPlace]
+
+
+class Place(BaseModel):
+    id: str
+    name: str
+    level: PlaceLevel
+    country_code: str
+    lat: float
+    lng: float
+
+
+class StorySummary(BaseModel):
+    """사건 요약. 개수와 시각은 고른 날짜 안의 값이다."""
+
+    id: str
+    title: str
+    place_status: PlaceStatus
+    place: Place | None
+    article_count: int
+    outlet_count: int
+    first_seen_at: dt.datetime | None
+    last_seen_at: dt.datetime | None
+
+
+class Article(BaseModel):
+    id: UUID
+    title: str
+    outlet_name: str
+    url: str
+    seen_at: dt.datetime
+    published_at: dt.datetime | None
+    place_status: PlaceStatus
+    place: Place | None
+
+
+class PageInfo(BaseModel):
+    limit: int
+    next_cursor: str | None
+    has_more: bool
+
+
+class PlaceStoriesData(DayData):
+    place: Place
+    map_level: MapLevel | None
+    total_count: int
+    items: list[StorySummary]
+    page: PageInfo
+
+
+class UnplacedData(DayData):
+    status: Literal["none", "hold"] | None
+    total_count: int
+    items: list[StorySummary]
+    page: PageInfo
+
+
+class StoryDetailData(DayData):
+    story: StorySummary
+    articles: list[Article]
+    page: PageInfo
+
+
+class SearchItem(BaseModel):
+    story: StorySummary
+    matched_article_id: UUID
+    matched_title: str
+
+
+class SearchData(DayData):
+    q: str
+    total_count: int
+    items: list[SearchItem]
+    page: PageInfo

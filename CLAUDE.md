@@ -62,14 +62,13 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 이어서 할 일
 
-1. `news.py`가 `fetch_feed` 중간에서 잘려 올라와 `collector.py`가 켜지지 않는다. 팀원이 온전한 파일을 다시 올려야 한다.
-2. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다. 그 전에 명세서와 다른 표를 팀원과 맞춘다.
+1. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다. 그 전에 명세서와 다른 표를 팀원과 맞춘다.
    - 사건 번호: 명세서는 숫자 문자열, `stories.id`는 UUID
    - 신고: 명세서는 로그인 없이 받지만, `reports`는 회원 번호가 꼭 있어야 한다
    - 장소 상태: 명세서는 `located`/`none`/`hold`, 표는 `resolved`/`unresolved`
-3. 장소 번호는 두 쪽이 같은 규칙을 쓴다. `backend/places.json`과 `backend/app/places.json`은 같은 내용의 복사본이라 함께 고치고, 나중에 하나로 합친다. 번호를 바꿀 때는 `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트도 고친다.
-4. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
-5. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
-6. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
+2. 장소 번호는 두 쪽이 같은 규칙을 쓴다. `backend/places.json`과 `backend/app/places.json`은 같은 내용의 복사본이라 함께 고치고, 나중에 하나로 합친다. 번호를 바꿀 때는 `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트도 고친다.
+3. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
+4. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
+5. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
 
 서버를 여러 프로세스로 띄우면 `rate_limit.py`의 신고 제한이 프로세스마다 따로 센다.

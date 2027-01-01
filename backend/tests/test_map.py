@@ -76,14 +76,14 @@ class MapTest(unittest.TestCase):
         yesterday = today() - dt.timedelta(days=1)
         count = sum(p["story_count"] for p in places("sido", yesterday).values())
         self.assertTrue(0 < count < 18)
-        oldest = today() - dt.timedelta(days=29)
+        oldest = today() - dt.timedelta(days=6)
         data = client.get("/api/map", params={"date": str(oldest)}).json()["data"]
         self.assertEqual((data["places"], data["coverage_status"]), ([], "pending"))
 
     def test_dates(self):
         data = client.get("/api/dates").json()["data"]
         dates = data["dates"]
-        self.assertEqual(len(dates), 30)
+        self.assertEqual(len(dates), 7)
         self.assertEqual(dates[0]["date"], data["available_from"])
         self.assertEqual(dates[-1]["date"], data["available_to"])
         self.assertEqual(data["available_to"], str(today()))
@@ -101,7 +101,7 @@ class MapTest(unittest.TestCase):
         self.check_error(422, "INVALID_INPUT", {"level": "city"})
         self.check_error(422, "INVALID_INPUT", {"date": "2027-13-01"})
         self.check_error(400, "INVALID_DATE_RANGE", {"date": str(today() + dt.timedelta(days=1))})
-        self.check_error(400, "INVALID_DATE_RANGE", {"date": str(today() - dt.timedelta(days=30))})
+        self.check_error(400, "INVALID_DATE_RANGE", {"date": str(today() - dt.timedelta(days=7))})
         response = client.get("/api/nothing")
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (404, "NOT_FOUND"))
 

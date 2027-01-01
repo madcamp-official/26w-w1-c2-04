@@ -13,7 +13,7 @@
 
 ## 정한 것
 
-- 시간 막대 대신 날짜 하루를 고른다. 최근 30일, 한국 시간 0시부터 다음 날 0시까지다.
+- 시간 막대 대신 날짜 하루를 고른다. 최근 7일(Notion 명세서에는 아직 30일), 한국 시간 0시부터 다음 날 0시까지다.
 - 지도 조회에는 로그인이 필요 없다. API 12~23번(로그인, 스크랩 등)은 1~11번이 끝난 뒤에 한다.
 - 유료 LLM API를 쓰지 않는다.
 - 배경 지도는 외부 지도 서버 없이 우리 서버의 OpenStreetMap 조각(`/tiles`)으로 그린다. 조각은 커밋하지 않고 `scripts/download_map.py`로 `map-tiles/`에 받는다. 화면의 © OpenStreetMap 표시는 지우지 않는다.
@@ -52,7 +52,9 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 | `frontend/src/App.tsx` | 날짜, 지도 단계, 옆 칸의 상태를 모두 가진다 |
 | `frontend/src/NewsMap.tsx` | MapLibre 지구본과 핀, 평면 지도와 원. 확대 5 이상은 시도, 8 이상은 시군구 |
 | `frontend/src/mapStyle.ts`, `dot.ts` | 배경 지도의 색·길·지명과 확대 단계, 원과 핀 만들기 |
-| `frontend/src/sun.ts`, `stars.ts` | 지금 시각의 태양 위치로 낮과 밤을, 실제 별 목록(`stars.json`)으로 지구본 뒤의 별을 그린다 |
+| `frontend/src/CategoryTabs.tsx`, `DateTabs.tsx` | 지도 위쪽의 분류 상자와 아래쪽의 날짜 상자 |
+| `frontend/src/sun.ts`, `sky.ts` | 해와 달의 위치 계산, 낮과 밤과 도시 불빛, 지구본 뒤의 별과 해와 달 |
+| `frontend/src/links.ts` | 펼친 사건에 함께 나온 나라를 점선으로 잇는다 |
 | `frontend/src/StoryList.tsx`, `StoryDetail.tsx` | 사건 목록(지역, 미확정, 검색이 함께 씀)과 상세 |
 | `frontend/src/ReportForm.tsx`, `PlacePicker.tsx` | 위치 신고와 맞는 장소 고르기 |
 
@@ -63,6 +65,9 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 - 날짜는 기사의 발행 시각이 아니라 수집 시각으로 나눈다.
 - 지도에서 원을 누르면 그 지도의 `level`을 `map_level`로 보낸다. 그래야 원의 숫자와 목록의 사건 수가 같다. `test_stories.py`가 모든 원에서 확인한다.
 - 핀이 있는 곳은 핀 아래에 이름이 나오므로 배경 지도의 지명을 숨긴다(`mapStyle.ts`의 `pinned`).
+- `category`와 `/api/stories/{id}/countries`는 Notion 명세서에 없다(`docs/api.md`). 분류를 더하거나 바꾸면 `news_categories.py`, `schemas.py`, `api.ts`를 함께 고친다.
+- 나라 연결은 기사에 이름이 나온 나라를 모두 잇는다. 사건이 일어난 나라라는 뜻은 아니다.
+- 조회 범위를 바꾸면 `routes.py`의 `SELECTABLE_DAYS`와 수집기의 `HISTORY_DAYS`를 함께 바꾼다.
 - 낮과 밤은 고른 날짜가 아니라 늘 지금 시각이다. 국내로 확대하면 그늘이 사라진다.
 - `is_fallback`은 더 자세한 위치를 모르는 사건을 모은 원이다. 점선 원으로 그린다.
 - `/api/stories/unplaced`는 `/api/stories/{id}`보다 먼저 등록해야 한다.

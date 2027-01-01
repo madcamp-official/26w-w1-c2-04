@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { apiPath } from './api'
-import type { Article, StoryDetailData } from './api'
+import type { Article, Place, StoryCountriesData, StoryDetailData } from './api'
+import Flag from './Flag'
 import { formatTime, placeText } from './format'
 import Notice from './Notice'
 import ReportForm from './ReportForm'
@@ -9,12 +10,22 @@ import { useApi } from './useApi'
 interface Props {
   storyId: string
   date: string | null
+  onCountries: (countries: Place[]) => void // 지도에 점선으로 이을 나라를 알린다
 }
 
 /** 사건 상세. 고른 날짜의 기사를 최신순으로 보여 준다. */
-export default function StoryDetail({ storyId, date }: Props) {
+export default function StoryDetail({ storyId, date, onCountries }: Props) {
   const path = apiPath(`/api/stories/${storyId}`, { date })
   const { data, failed, retry } = useApi<StoryDetailData>(path)
+  const countries = useApi<StoryCountriesData>(
+    apiPath(`/api/stories/${storyId}/countries`, { date }),
+  ).data?.items
+
+  useEffect(() => {
+    if (countries) onCountries(countries)
+    return () => onCountries([]) // 상세를 닫으면 점선도 지운다
+  }, [countries, onCountries])
+
   if (!data) return <Notice failed={failed} retry={retry} />
 
   const { story } = data
@@ -24,6 +35,16 @@ export default function StoryDetail({ storyId, date }: Props) {
       <p className="count">
         {placeText(story)} · 언론사 {story.outlet_count}곳 · 기사 {story.article_count}개
       </p>
+      {countries && countries.length > 1 && (
+        <p className="countries">
+          함께 나온 나라
+          {countries.map((country) => (
+            <span key={country.id}>
+              <Flag placeId={country.id} /> {country.name}
+            </span>
+          ))}
+        </p>
+      )}
       {data.articles.length === 0 ? (
         <p className="notice">이 날짜에는 이 사건의 기사가 없습니다.</p>
       ) : (

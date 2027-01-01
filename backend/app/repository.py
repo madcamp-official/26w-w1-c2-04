@@ -14,6 +14,7 @@ from .places import PLACES, is_fallback, place_on_map
 from .queries import StoryRow
 from .schemas import (
     Article,
+    Category,
     CoverageStatus,
     MapLevel,
     MapPlace,
@@ -55,10 +56,12 @@ def get_day_counts(period: Period) -> dict[date, tuple[int, int]]:
     return queries.count_by_day(period.start, period.end)
 
 
-def get_map_places(level: MapLevel, period: Period) -> list[MapPlace]:
+def get_map_places(
+    level: MapLevel, period: Period, category: Category | None
+) -> list[MapPlace]:
     """사건을 지도 단계에 맞는 원으로 모아 센다."""
     groups = defaultdict(list)
-    for story in queries.load_stories(period.start, period.end):
+    for story in queries.load_stories(period.start, period.end, category):
         if story.place_id:
             groups[place_on_map(story.place_id, level)].append(story)
 
@@ -134,11 +137,16 @@ def _is_inside(place_id: str, outer_id: str) -> bool:
 
 
 def find_place_stories(
-    place_id: str, map_level: MapLevel | None, period: Period, limit: int, after: Position | None
+    place_id: str,
+    map_level: MapLevel | None,
+    period: Period,
+    category: Category | None,
+    limit: int,
+    after: Position | None,
 ) -> tuple[int, list[StorySummary], bool]:
     """지역의 사건. map_level이 있으면 그 단계의 지도에서 같은 원에 모인 사건만."""
     found = []
-    for story in queries.load_stories(period.start, period.end):
+    for story in queries.load_stories(period.start, period.end, category):
         if story.place_id is None:
             continue
         if map_level:
@@ -151,12 +159,12 @@ def find_place_stories(
 
 
 def find_unplaced_stories(
-    status: str | None, period: Period, limit: int, after: Position | None
+    status: str | None, period: Period, category: Category | None, limit: int, after: Position | None
 ) -> tuple[int, list[StorySummary], bool]:
     """장소가 없거나(none) 정하지 못한(hold) 사건."""
     found = [
         _summary(story)
-        for story in queries.load_stories(period.start, period.end)
+        for story in queries.load_stories(period.start, period.end, category)
         if story.status != "located" and status in (None, story.status)
     ]
     return len(found), *_cut(found, story_position, limit, after)
@@ -185,12 +193,24 @@ def get_story(
     return _summary(story), *_cut(articles, article_position, limit, after)
 
 
+def get_story_countries(story_id: str, period: Period) -> list[Place] | None:
+    """사건의 기사에 나온 나라들. 대표 장소의 나라가 있으면 맨 앞에 둔다."""
+    story = queries.load_story(story_id, period.start, period.end)
+    if story is None:
+        return None
+    codes = queries.load_story_countries(story.id, period.start, period.end)
+    if story.place_id:
+        main = PLACES[story.place_id].country_code
+        codes = [main, *(code for code in codes if code != main)]
+    return [place for code in codes if (place := get_place(code))]
+
+
 def search_stories(
-    q: str, period: Period, limit: int, after: Position | None
+    q: str, period: Period, category: Category | None, limit: int, after: Position | None
 ) -> tuple[int, list[SearchItem], bool]:
     """기사 제목 중 하나라도 q를 포함하는 사건. 맞은 기사 중 가장 최근 것을 함께 보낸다."""
     found = []
-    for story in queries.load_stories(period.start, period.end):
+    for story in queries.load_stories(period.start, period.end, category):
         matched = next((a for a in story.articles if q.casefold() in a.title.casefold()), None)
         if matched:
             found.append(

@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiPath } from './api'
-import type { DateCount, DatesData, MapData, MapLevel, MapPlace, StorySummary } from './api'
-import { formatDate } from './format'
+import type { Category, DatesData, MapData, MapLevel, MapPlace, Place, StorySummary } from './api'
+import CategoryTabs from './CategoryTabs'
+import DateTabs from './DateTabs'
+import Flag from './Flag'
 import type { Focus } from './mapStyle'
 import NewsMap from './NewsMap'
 import StoryDetail from './StoryDetail'
@@ -18,11 +20,6 @@ type Panel =
 
 const NO_PLACES: MapPlace[] = []
 
-function dateLabel({ date, story_count, coverage_status }: DateCount) {
-  const day = formatDate(date)
-  return coverage_status === 'pending' ? `${day} · 수집 전` : `${day} · 사건 ${story_count}개`
-}
-
 function mapSummary(map: MapData) {
   if (map.coverage_status === 'pending') return '이 날짜의 뉴스는 아직 모으지 않았습니다.'
   const count = map.places.reduce((sum, place) => sum + place.story_count, 0)
@@ -34,25 +31,27 @@ function panelTitle(panel: NonNullable<Panel>) {
   return panel.type === 'search' ? `"${panel.q}" 검색 결과` : '장소 미확정'
 }
 
-function listPath(panel: NonNullable<Panel>, date: string | null) {
+function listPath(panel: NonNullable<Panel>, date: string | null, category: Category | null) {
   if (panel.type === 'place') {
-    return apiPath(`/api/places/${panel.id}/stories`, { map_level: panel.mapLevel, date })
+    return apiPath(`/api/places/${panel.id}/stories`, { map_level: panel.mapLevel, date, category })
   }
-  if (panel.type === 'search') return apiPath('/api/search', { q: panel.q, date })
-  return apiPath('/api/stories/unplaced', { date })
+  if (panel.type === 'search') return apiPath('/api/search', { q: panel.q, date, category })
+  return apiPath('/api/stories/unplaced', { date, category })
 }
 
 export default function App() {
   const [date, setDate] = useState<string | null>(null) // null이면 오늘
+  const [category, setCategory] = useState<Category | null>(null) // null이면 전체
   const [level, setLevel] = useState<MapLevel>('country')
   const [panel, setPanel] = useState<Panel>(null)
   const [storyId, setStoryId] = useState<string | null>(null) // 목록 위에 펼친 사건
+  const [linked, setLinked] = useState<Place[]>([]) // 펼친 사건에 함께 나온 나라들
   const [focus, setFocus] = useState<Focus | null>(null) // 지도가 움직여 갈 곳
 
   const [globe, setGlobe] = useState(true) // 지구본으로 볼지, 평면 지도로 볼지
 
   const dates = useApi<DatesData>('/api/dates')
-  const map = useApi<MapData>(apiPath('/api/map', { level, date }))
+  const map = useApi<MapData>(apiPath('/api/map', { level, date, category }))
 
   function toggleGlobe() {
     setGlobe(!globe)
@@ -60,6 +59,11 @@ export default function App() {
     setLevel('country')
     setFocus(null)
     openPanel(null)
+  }
+
+  function selectCategory(newCategory: Category | null) {
+    setCategory(newCategory)
+    setStoryId(null) // 펼친 사건은 닫고 새 분류의 목록을 보여 준다
   }
 
   function openPanel(newPanel: Panel) {
@@ -84,26 +88,13 @@ export default function App() {
     openPanel({ type: 'search', q })
   }
 
-  const path = panel && listPath(panel, date)
+  const path = panel && listPath(panel, date, category)
   const failed = map.failed || dates.failed
 
   return (
     <div className="app">
       <header>
         <h1>뉴스 지도</h1>
-        {dates.data && (
-          <select
-            aria-label="날짜"
-            value={date ?? dates.data.available_to}
-            onChange={(event) => setDate(event.target.value)}
-          >
-            {[...dates.data.dates].reverse().map((item) => (
-              <option key={item.date} value={item.date}>
-                {dateLabel(item)}
-              </option>
-            ))}
-          </select>
-        )}
         <form role="search" onSubmit={search}>
           <input
             name="q"
@@ -136,32 +127,51 @@ export default function App() {
         )}
       </header>
       <main>
-        <NewsMap
-          key={String(globe)} // 바꿀 때마다 지도를 새로 만든다
-          globe={globe}
-          places={map.data?.places ?? NO_PLACES}
-          selectedId={panel?.type === 'place' ? panel.id : null}
-          focus={focus}
-          onLevelChange={setLevel}
-          onSelect={openPlace}
-        />
+        <div className="map-area">
+          <NewsMap
+            key={String(globe)} // 바꿀 때마다 지도를 새로 만든다
+            globe={globe}
+            places={map.data?.places ?? NO_PLACES}
+            selectedId={panel?.type === 'place' ? panel.id : null}
+            focus={focus}
+            linked={linked}
+            onLevelChange={setLevel}
+            onSelect={openPlace}
+          />
+          <CategoryTabs selected={category} onSelect={selectCategory} />
+          {dates.data && (
+            <DateTabs
+              dates={dates.data.dates}
+              selected={date ?? dates.data.available_to}
+              onSelect={setDate}
+            />
+          )}
+        </div>
         {panel && path && (
           <aside aria-label="사건">
             <div className="panel-head">
               {storyId && <button onClick={() => setStoryId(null)}>← 목록</button>}
+              {panel.type === 'place' && <Flag placeId={panel.id} />}
               <h2>{panelTitle(panel)}</h2>
               <button aria-label="닫기" onClick={() => openPanel(null)}>
                 ✕
               </button>
             </div>
             {/* key가 바뀌면 React가 새로 만들어, 이전 목록이나 "더 보기" 상태가 남지 않는다. */}
-            {storyId && <StoryDetail key={`${storyId} ${date}`} storyId={storyId} date={date} />}
+            {storyId && (
+              <StoryDetail
+                key={`${storyId} ${date}`}
+                storyId={storyId}
+                date={date}
+                onCountries={setLinked}
+              />
+            )}
             {/* 상세를 보는 동안 목록은 숨기기만 해서, 돌아왔을 때 그대로 있다. */}
             <div hidden={storyId !== null}>
               <StoryList
                 key={path}
                 path={path}
-                emptyText="이 날짜에는 해당하는 사건이 없습니다."
+                emptyText="이 날짜와 분류에는 해당하는 사건이 없습니다."
                 onSelect={openStory}
               />
             </div>

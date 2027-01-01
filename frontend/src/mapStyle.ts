@@ -6,7 +6,7 @@ import type {
   StyleSpecification,
   SymbolLayerSpecification,
 } from 'maplibre-gl'
-import { nightImage } from './sun'
+import { nightShade } from './sun'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { MapLevel, Place, PlaceLevel } from './api'
@@ -173,8 +173,9 @@ export const mapStyle: StyleSpecification = {
     },
     sigungu: { type: 'geojson', data: '/korea-sigungu.geojson' },
     labels: { type: 'geojson', data: '/korea-labels.geojson' },
+    links: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     // 세계 전체를 그린 그림 한 장. 조각으로 넣어야 북극과 남극까지 덮인다.
-    night: { type: 'raster', tiles: [nightImage(new Date())], tileSize: 256, maxzoom: 0 },
+    night: { type: 'raster', tiles: [nightShade(new Date()).toDataURL()], tileSize: 256, maxzoom: 0 },
   },
   layers: [
     // 땅과 바다
@@ -252,6 +253,27 @@ export const mapStyle: StyleSpecification = {
       source: 'night',
       maxzoom: 6,
       paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 4, 1, 6, 0], 'raster-fade-duration': 0 },
+    },
+
+    // 한 사건에 함께 나온 나라를 잇는 점선
+    {
+      id: 'links',
+      type: 'line',
+      source: 'links',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      paint: { 'line-color': '#f2560d', 'line-width': 3, 'line-dasharray': [2.5, 2] },
+    },
+    {
+      id: 'link-ends',
+      type: 'circle',
+      source: 'links',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-radius': 5,
+        'circle-color': '#c2410c',
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2,
+      },
     },
 
     // 이름. 아래에 적은 것일수록 먼저 자리를 차지한다.

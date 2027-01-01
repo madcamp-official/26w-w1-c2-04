@@ -8,7 +8,7 @@ from app.routes import KST
 
 client = TestClient(app)
 YESTERDAY = str(dt.datetime.now(KST).date() - dt.timedelta(days=1))
-OLD_DAY = str(dt.datetime.now(KST).date() - dt.timedelta(days=20))
+OLD_DAY = str(dt.datetime.now(KST).date() - dt.timedelta(days=6))
 
 
 def get(path, **params):
@@ -102,6 +102,15 @@ class StoryTest(unittest.TestCase):
     def test_story_without_news_on_that_day_is_empty(self):
         data = get("/api/stories/1", date=OLD_DAY)
         self.assertEqual((data["articles"], data["story"]["last_seen_at"]), ([], None))
+
+    def test_countries_start_with_the_story_place(self):
+        def countries(story_id):
+            return [place["id"] for place in get(f"/api/stories/{story_id}/countries")["items"]]
+
+        self.assertEqual(countries(14), ["US", "JP", "KR"])
+        self.assertEqual(countries(19), ["CN", "US"])  # 대표 장소가 없는 사건
+        self.assertEqual(countries(1), ["KR"])
+        self.assertEqual(error("/api/stories/999/countries"), (404, "NOT_FOUND"))
 
     def test_errors(self):
         self.assertEqual(error("/api/stories/999"), (404, "NOT_FOUND"))

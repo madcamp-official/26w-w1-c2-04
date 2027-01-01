@@ -4,11 +4,11 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.queries import ArticleRow, StoryRow
-from app.schemas import PlaceStatus
+from app.schemas import Category, PlaceStatus
 
 KST = timezone(timedelta(hours=9))
-# 가짜 뉴스는 오늘을 포함한 최근 7일에만 있다.
-FAKE_DAYS = 7
+# 가짜 뉴스는 오늘을 포함한 최근 6일에만 있다.
+FAKE_DAYS = 6
 OUTLETS = ["예시일보", "예시신문", "가상뉴스", "가상경제", "예시방송"]
 # 같은 사건을 언론사마다 다르게 쓴 것처럼 보이게 하는 제목 틀
 TITLES = ["{}", "[현장] {}", "{}…관심 이어져", "[종합] {}", "{}, 직접 가 보니"]
@@ -21,6 +21,8 @@ class FakeStory:
     place_id: str | None  # None이면 지도에 찍지 않는 사건
     minutes_ago: tuple[int, ...]  # 기사마다 "하루의 끝에서 몇 분 전에 수집됐는지"
     status: PlaceStatus = "located"
+    category: Category = "other"
+    countries: tuple[str, ...] = ()  # 기사에 함께 나온 나라
 
 
 def fake_articles(
@@ -53,27 +55,27 @@ def fake_articles(
 
 STORIES = [
     # 국내 10개
-    FakeStory(1, "해운대 해맞이 행사에 인파", "KR-26350", (20, 65, 140)),
-    FakeStory(2, "해운대 해변 산책로 새 단장", "KR-26350", (300, 410)),
-    FakeStory(3, "부산 겨울 축제 일정 공개", "KR-26", (90, 200)),
-    FakeStory(4, "마포구 작은 도서관 문 열어", "KR-11440", (45,)),
-    FakeStory(5, "종로구 한옥 골목 걷기 행사", "KR-11110", (150, 180, 600)),
-    FakeStory(6, "유성구 과학 체험관 새해 프로그램", "KR-30200", (30, 75)),
-    FakeStory(7, "강릉 커피 거리 방문객 늘어", "KR-51150", (500,)),
-    FakeStory(8, "제주시 감귤 직거래 장터", "KR-50110", (240, 260, 290, 700)),
-    FakeStory(9, "경주 박물관 야간 개장", "KR-47130", (800, 1000)),
-    FakeStory(10, "한국 대표팀 평가전 명단 발표", "KR", (55, 60, 85, 120)),
+    FakeStory(1, "해운대 해맞이 행사에 인파", "KR-26350", (20, 65, 140), category="culture"),
+    FakeStory(2, "해운대 해변 산책로 새 단장", "KR-26350", (300, 410), category="society"),
+    FakeStory(3, "부산 겨울 축제 일정 공개", "KR-26", (90, 200), category="culture"),
+    FakeStory(4, "마포구 작은 도서관 문 열어", "KR-11440", (45,), category="culture"),
+    FakeStory(5, "종로구 한옥 골목 걷기 행사", "KR-11110", (150, 180, 600), category="culture"),
+    FakeStory(6, "유성구 과학 체험관 새해 프로그램", "KR-30200", (30, 75), category="science_tech"),
+    FakeStory(7, "강릉 커피 거리 방문객 늘어", "KR-51150", (500,), category="society"),
+    FakeStory(8, "제주시 감귤 직거래 장터", "KR-50110", (240, 260, 290, 700), category="economy"),
+    FakeStory(9, "경주 박물관 야간 개장", "KR-47130", (800, 1000), category="culture"),
+    FakeStory(10, "한국 대표팀 평가전 명단 발표", "KR", (55, 60, 85, 120), category="sports"),
     # 해외 8개
-    FakeStory(11, "도쿄 과학관 새 전시 시작", "JP-TOKYO", (110, 130)),
-    FakeStory(12, "일본 전국 눈 소식", "JP", (35, 400, 420)),
-    FakeStory(13, "뉴욕 새해맞이 행사 열려", "US-NEWYORK", (25, 50, 95, 160, 210)),
-    FakeStory(14, "미국 우주 탐사 계획 발표", "US", (350, 380)),
-    FakeStory(15, "파리 미술관 무료 개방", "FR-PARIS", (270, 330)),
-    FakeStory(16, "카이로 고대 유물 특별전", "EG-CAIRO", (620,)),
-    FakeStory(17, "시드니 불꽃놀이에 관광객 몰려", "AU-SYDNEY", (720, 760, 900)),
-    FakeStory(18, "브라질 커피 수확량 증가", "BR", (1100,)),
+    FakeStory(11, "도쿄 과학관 새 전시 시작", "JP-TOKYO", (110, 130), category="science_tech"),
+    FakeStory(12, "일본 전국 눈 소식", "JP", (35, 400, 420), category="society"),
+    FakeStory(13, "뉴욕 새해맞이 행사 열려", "US-NEWYORK", (25, 50, 95, 160, 210), category="culture"),
+    FakeStory(14, "미국 우주 탐사 계획 발표", "US", (350, 380), category="science_tech", countries=("JP", "US", "KR")),
+    FakeStory(15, "파리 미술관 무료 개방", "FR-PARIS", (270, 330), category="culture"),
+    FakeStory(16, "카이로 고대 유물 특별전", "EG-CAIRO", (620,), category="culture"),
+    FakeStory(17, "시드니 불꽃놀이에 관광객 몰려", "AU-SYDNEY", (720, 760, 900), category="culture"),
+    FakeStory(18, "브라질 커피 수확량 증가", "BR", (1100,), category="economy"),
     # 지도에 찍지 않는 사건 2개
-    FakeStory(19, "새해 달라지는 생활 제도", None, (80, 100), "none"),
+    FakeStory(19, "새해 달라지는 생활 제도", None, (80, 100), "none", category="politics", countries=("CN", "US")),
     FakeStory(20, "겨울철 건강 관리법", None, (450,), "hold"),
 ]
 
@@ -91,12 +93,19 @@ def _row(story: FakeStory, start: datetime, end: datetime) -> StoryRow:
     return StoryRow(story.id, story.title, story.status, story.place_id, articles)
 
 
-def load_stories(start: datetime, end: datetime) -> list[StoryRow]:
-    return [row for story in STORIES if (row := _row(story, start, end)).articles]
+def load_stories(
+    start: datetime, end: datetime, category: Category | None = None
+) -> list[StoryRow]:
+    stories = [story for story in STORIES if category in (None, story.category)]
+    return [row for story in stories if (row := _row(story, start, end)).articles]
 
 
 def load_story(story_id: str, start: datetime, end: datetime) -> StoryRow | None:
     return next((_row(s, start, end) for s in STORIES if str(s.id) == story_id), None)
+
+
+def load_story_countries(story_id: int, start: datetime, end: datetime) -> list[str]:
+    return next(list(story.countries) for story in STORIES if story.id == story_id)
 
 
 def _days(start: datetime, end: datetime) -> list[tuple[date, list[StoryRow]]]:

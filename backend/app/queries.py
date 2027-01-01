@@ -5,7 +5,7 @@ from uuid import UUID
 
 from db import connect
 
-from .schemas import PlaceStatus
+from .schemas import Category, PlaceStatus
 
 
 @dataclass(frozen=True)
@@ -71,17 +71,17 @@ def _story(row: dict) -> StoryRow:
     )
 
 
-def load_stories(start: datetime, end: datetime) -> list[StoryRow]:
-    """start 이상 end 미만에 수집된 기사를 사건별로 묶는다."""
+def load_stories(start: datetime, end: datetime, category: Category | None) -> list[StoryRow]:
+    """start 이상 end 미만에 수집된 기사를 사건별로 묶는다. category가 없으면 모든 분류."""
     rows = _fetch(
         f"""
         SELECT {STORY_COLUMNS}, {ARTICLE_COLUMNS}
         FROM newsmap_app.news_articles a
         JOIN newsmap_app.stories s ON s.id = a.story_id
-        WHERE {SEEN_AT} >= %s AND {SEEN_AT} < %s
+        WHERE {SEEN_AT} >= %s AND {SEEN_AT} < %s AND (%s::text IS NULL OR s.category = %s)
         ORDER BY seen_at DESC, a.id DESC
         """,
-        (start, end),
+        (start, end, category, category),
     )
     stories = {}
     for row in rows:
@@ -110,6 +110,22 @@ def load_story(story_id: str, start: datetime, end: datetime) -> StoryRow | None
     )
     story.articles.extend(ArticleRow(**row) for row in rows)
     return story
+
+
+def load_story_countries(story_id: int, start: datetime, end: datetime) -> list[str]:
+    """그 기간의 기사에 나온 나라의 두 글자 코드. 여러 기사에 나온 나라부터."""
+    rows = _fetch(
+        f"""
+        SELECT l.country_code
+        FROM newsmap_app.news_articles a
+        JOIN newsmap_app.article_locations l ON l.article_id = a.id
+        WHERE a.story_id = %s AND {SEEN_AT} >= %s AND {SEEN_AT} < %s
+        GROUP BY l.country_code
+        ORDER BY COUNT(DISTINCT a.id) DESC, l.country_code
+        """,
+        (UUID(int=story_id), start, end),
+    )
+    return [row["country_code"] for row in rows]
 
 
 def count_by_day(start: datetime, end: datetime) -> dict[date, tuple[int, int]]:

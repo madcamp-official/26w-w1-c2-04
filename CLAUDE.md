@@ -35,16 +35,17 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 구조
 
-웹 서버는 `app.main:app` 하나다. 뉴스 수집(`collector.py`)은 따로 실행하고, 둘은 DB로만 이어진다. `routers/`(로그인, 북마크, `/api/news`)는 화면에서 쓸 때까지 연결하지 않는다.
+웹 서버는 `app.main:app` 하나다. 뉴스 수집(`collector.py`)은 따로 실행하고, 둘은 DB로만 이어진다. DB와 수집기는 VM에서 계속 돌고, PC에서는 SSH로 이어 쓴다(`README.md`). `routers/`(로그인, 북마크, `/api/news`)는 화면에서 쓸 때까지 연결하지 않는다.
 
-요청 하나는 `App.tsx` → `useApi.ts` → `routes.py` → `repository.py` 순서로 흐른다.
+요청 하나는 `App.tsx` → `useApi.ts` → `routes.py` → `repository.py` → `queries.py` 순서로 흐른다.
 
 | 파일 | 하는 일 |
 | --- | --- |
 | `backend/app/routes.py` | 주소와 함수를 잇고 요청값을 확인한다 |
-| `backend/app/repository.py` | 데이터를 꺼낸다. **DB 연결은 여기 안쪽만 바꾼다** |
-| `backend/app/fake_data.py` | 가짜 사건 20개. DB가 생기면 지운다 |
-| `backend/app/places.py`, `places.json` | 나라, 시도, 시군구, 도시 목록과 지도 단계별로 묶는 규칙 |
+| `backend/app/repository.py` | 하루치 사건을 지도 단계로 묶고, 정렬하고, 나눈다 |
+| `backend/app/queries.py` | DB에서 읽는 SQL. 표의 값을 명세서의 이름으로 바꾼다 |
+| `backend/tests/fake_data.py` | 테스트용 가짜 사건 20개. `queries.py`와 같은 이름의 함수를 둔다 |
+| `backend/app/places.py`, `backend/places.json` | 나라, 시도, 시군구, 도시 목록과 지도 단계별로 묶는 규칙 |
 | `backend/app/schemas.py` | 응답의 모양. 명세서와 이름이 같다 |
 | `backend/app/pagination.py`, `errors.py`, `rate_limit.py` | 목록 나누기, 공통 오류 모양, 신고 횟수 제한 |
 | `frontend/src/App.tsx` | 날짜, 지도 단계, 옆 칸의 상태를 모두 가진다 |
@@ -55,6 +56,9 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 헷갈리기 쉬운 것:
 
+- 사건 번호는 DB의 UUID를 정수로 바꾼 값이다. 명세서의 번호가 숫자이기 때문이다.
+- 장소를 정하지 못한 사건 중 후보 지명이 있으면 `hold`, 없으면 `none`이다.
+- 날짜는 기사의 발행 시각이 아니라 수집 시각으로 나눈다.
 - 지도에서 원을 누르면 그 지도의 `level`을 `map_level`로 보낸다. 그래야 원의 숫자와 목록의 사건 수가 같다. `test_stories.py`가 모든 원에서 확인한다.
 - `is_fallback`은 더 자세한 위치를 모르는 사건을 모은 원이다. 점선 원으로 그린다.
 - `/api/stories/unplaced`는 `/api/stories/{id}`보다 먼저 등록해야 한다.
@@ -62,13 +66,9 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 
 ## 이어서 할 일
 
-1. `repository.py`를 DB 조회로 바꾼다. 신고도 지금은 메모리에만 있어 서버를 끄면 사라진다. 목록 순서, 검색의 `%`와 `_` 처리는 `docs/api.md`를 따른다. 그 전에 명세서와 다른 표를 팀원과 맞춘다.
-   - 사건 번호: 명세서는 숫자 문자열, `stories.id`는 UUID
-   - 신고: 명세서는 로그인 없이 받지만, `reports`는 회원 번호가 꼭 있어야 한다
-   - 장소 상태: 명세서는 `located`/`none`/`hold`, 표는 `resolved`/`unresolved`
-2. 장소 번호는 두 쪽이 같은 규칙을 쓴다. `backend/places.json`과 `backend/app/places.json`은 같은 내용의 복사본이라 함께 고치고, 나중에 하나로 합친다. 번호를 바꿀 때는 `frontend/public/korea-*.geojson`의 `id`, `fake_data.py`, 테스트도 고친다.
-3. 진짜 데이터가 들어오면 화면의 "(예시 데이터)" 문구(`App.tsx`)를 지운다.
-4. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
-5. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
+1. 신고를 DB에 저장한다. 지금은 메모리에만 있어 서버를 끄면 사라진다. 명세서는 로그인 없이 받지만 `reports`는 회원 번호가 꼭 있어야 해서, 팀원과 표를 먼저 고친다.
+2. 장소 번호를 바꿀 때는 `backend/places.json`, `frontend/public/korea-*.geojson`의 `id`, `tests/fake_data.py`, 테스트를 함께 고친다.
+3. 수집 상태(`/api/status`)가 생기면 `stale`일 때 "갱신이 늦어지고 있습니다"를 화면에 띄운다.
+4. `README.md`의 빈 칸(기획안, 기능 명세, 배포 주소, 회고)을 채운다.
 
 서버를 여러 프로세스로 띄우면 `rate_limit.py`의 신고 제한이 프로세스마다 따로 센다.

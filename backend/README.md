@@ -12,7 +12,7 @@ python -m pip install -r requirements.txt
 python setup_env.py
 # .env의 DATABASE_URL을 사용 중인 PostgreSQL 주소로 설정
 python collector.py                       # 뉴스 수집. 시작할 때 DB 표도 만든다
-python -m uvicorn app.main:app --reload   # 웹 서버. 아직 DB 없이 가짜 데이터를 보낸다
+python -m uvicorn app.main:app --reload   # 웹 서버. DB의 사건을 보낸다
 ```
 
 기존 서버는 의존성 설치 후 재시작하면 됩니다. `collector.py`를 시작하면 `schema.sql`이 새 뉴스 테이블을

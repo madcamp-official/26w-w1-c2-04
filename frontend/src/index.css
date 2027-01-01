@@ -116,7 +116,8 @@ aside {
   outline: 3px solid #1f2933;
 }
 
-.dot span {
+.dot span,
+.pin span {
   position: absolute;
   top: 100%;
   color: #1f2933;
@@ -124,6 +125,85 @@ aside {
   font-weight: 600;
   white-space: nowrap;
   text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+}
+
+/* 지구본 위에 떠 있는 핀 */
+
+.globe {
+  background: radial-gradient(circle, #24466b, #081120 75%);
+}
+
+/* 지구 뒤쪽에 있는 핀은 숨긴다. */
+.globe .maplibregl-marker-covered {
+  visibility: hidden;
+}
+
+.pin {
+  padding-bottom: 12px; /* 땅에서 떠 있는 높이 */
+}
+
+/* 땅에 비친 그림자 */
+.pin::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(31 41 51 / 45%);
+  transition: transform 0.25s;
+}
+
+.pin .dot {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 21%; /* 둥근 머리 아래로 나온 뾰족한 끝의 길이 */
+  border: 0;
+  outline: 0;
+  background: none;
+  color: #9a3412;
+  transition: transform 0.25s cubic-bezier(0.3, 1.8, 0.6, 1); /* 살짝 넘쳤다가 돌아온다 */
+}
+
+/* 한 모서리만 뾰족한 원을 45도 돌려 핀 모양을 만든다. */
+.pin .dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50% 50% 0;
+  /* 가운데 흰 원에 사건 수를 적는다. */
+  background:
+    radial-gradient(circle, #fff 44%, transparent 46%),
+    radial-gradient(circle at 25% 25%, #ff8a5c, #dc4a14 50%, #a8320a);
+  transform: rotate(45deg);
+}
+
+.pin .dot.fallback::before {
+  box-sizing: border-box;
+  border: 3px dashed #c2410c;
+  background: #fff;
+}
+
+.pin .dot.selected::before,
+.pin .dot:focus-visible::before {
+  outline: 3px solid #1f2933;
+}
+
+.pin span {
+  left: 50%;
+  margin-top: 4px;
+  transform: translateX(-50%);
+}
+
+/* 마우스를 올리면 살짝 떠오르고 그림자가 작아진다. */
+.pin:hover .dot {
+  transform: translateY(-5px) scale(1.06);
+}
+
+.pin:hover::after {
+  transform: scale(0.75);
 }
 
 /* 옆 칸 */

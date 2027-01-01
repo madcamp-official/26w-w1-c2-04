@@ -3,8 +3,8 @@ import type { FormEvent } from 'react'
 import { apiPath } from './api'
 import type { DateCount, DatesData, MapData, MapLevel, MapPlace, StorySummary } from './api'
 import { formatDate } from './format'
+import type { Focus } from './mapStyle'
 import NewsMap from './NewsMap'
-import type { Focus } from './NewsMap'
 import StoryDetail from './StoryDetail'
 import StoryList from './StoryList'
 import { useApi } from './useApi'
@@ -49,8 +49,18 @@ export default function App() {
   const [storyId, setStoryId] = useState<string | null>(null) // 목록 위에 펼친 사건
   const [focus, setFocus] = useState<Focus | null>(null) // 지도가 움직여 갈 곳
 
+  const [globe, setGlobe] = useState(true) // 지구본으로 볼지, 평면 지도로 볼지
+
   const dates = useApi<DatesData>('/api/dates')
   const map = useApi<MapData>(apiPath('/api/map', { level, date }))
+
+  function toggleGlobe() {
+    setGlobe(!globe)
+    // 새 지도는 세계 전체에서 다시 시작한다.
+    setLevel('country')
+    setFocus(null)
+    openPanel(null)
+  }
 
   function openPanel(newPanel: Panel) {
     setPanel(newPanel)
@@ -108,6 +118,7 @@ export default function App() {
           <button>검색</button>
         </form>
         <button onClick={() => openPanel({ type: 'unplaced' })}>장소 미확정</button>
+        <button onClick={toggleGlobe}>{globe ? '평면 지도로 보기' : '지구본으로 보기'}</button>
         <p role="status">
           {failed && '뉴스를 불러오지 못했습니다.'}
           {!failed && map.loading && '뉴스를 불러오는 중입니다.'}
@@ -126,6 +137,8 @@ export default function App() {
       </header>
       <main>
         <NewsMap
+          key={String(globe)} // 바꿀 때마다 지도를 새로 만든다
+          globe={globe}
           places={map.data?.places ?? NO_PLACES}
           selectedId={panel?.type === 'place' ? panel.id : null}
           focus={focus}

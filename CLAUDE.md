@@ -45,7 +45,8 @@ cd frontend; npm run lint; npm run build                             # 화면 �
 | `backend/app/schemas.py` | 응답의 모양. 명세서와 이름이 같다 |
 | `backend/app/pagination.py`, `errors.py`, `rate_limit.py` | 목록 나누기, 공통 오류 모양, 신고 횟수 제한 |
 | `frontend/src/App.tsx` | 날짜, 지도 단계, 옆 칸의 상태를 모두 가진다 |
-| `frontend/src/NewsMap.tsx` | MapLibre 지도와 원. 확대 5 이상은 시도, 8 이상은 시군구 |
+| `frontend/src/NewsMap.tsx` | MapLibre 지구본과 핀, 평면 지도와 원. 확대 5 이상은 시도, 8 이상은 시군구 |
+| `frontend/src/mapStyle.ts`, `dot.ts` | 배경 지도와 확대 단계, 원과 핀 만들기 |
 | `frontend/src/StoryList.tsx`, `StoryDetail.tsx` | 사건 목록(지역, 미확정, 검색이 함께 씀)과 상세 |
 | `frontend/src/ReportForm.tsx`, `PlacePicker.tsx` | 위치 신고와 맞는 장소 고르기 |
 

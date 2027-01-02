@@ -1,0 +1,54 @@
+// 테스트용 자동 운전. 실제 게임과 똑같이 input / shift / missionInput 만 쓴다.
+import { GEARS } from '../shared/sim.js';
+import { SURFACES, wrap } from '../shared/track.js';
+
+export function solveOne(g) {
+  const m = g.mission;
+  if (!m || m.lock > 0) return;
+  if (m.type === 'timing') g.missionInput(m.zone);
+  else if (m.type === 'horn') g.missionInput(1);
+  else if (m.show == null) g.missionInput(m.seq[m.n]);
+}
+/** use: 들어갈 지름길 id 목록 */
+export function drive(g, { top = 20, lat = 6, use = [] } = {}) {
+  const t = g.track, phy = t.physics;
+  const ahead = (q, d = 0) => {
+    if (g.path) { const P = t.paths[g.path]; return g.s + q <= P.length ? t.at(g.path, g.s + q, d) : t.at(0, P.to + g.s + q - P.length, d); }
+    const S = t.paths.slice(1).find(P => use.includes(P.id) && g.s <= P.from + 30 && g.s + q > P.from);
+    return S ? t.at(S.index, g.s + q - S.from, d) : t.at(0, g.s + q, d);
+  };
+  const P = t.paths[g.path], av = Math.abs(g.v);
+  let d = 0, od = 1e9;
+  for (const o of t.obstacles) {
+    const ds = o.s - g.s;
+    if (o.path !== g.path || ds < -3 || ds > 45 || ds > od) continue;
+    od = ds; const room = P.half + 1;
+    d = o.d > 0 ? Math.max(-room, Math.min(0, o.d - o.w - 1.7)) : Math.min(room, Math.max(0, o.d + o.w + 1.7));
+  }
+  const p = ahead(7 + av * 0.45, d), err = wrap(g.h - Math.atan2(p.x - g.x, p.z - g.z));
+  let want = top;
+  for (let q = 0; q < 70; q += 5) {
+    const a = ahead(q), s = SURFACES[a.surface];
+    want = Math.min(want, Math.sqrt(lat * s.g / Math.max(1e-4, Math.abs(a.k)) + 2 * 5 * s.g * q));
+  }
+  if (g.mission && g.path === 0) want = Math.min(want, Math.sqrt(2 * 5 * Math.max(0, t.blockers[g.mission.i].s - 9 - g.prog)));
+  // 갈림길은 꺾이는 각도만큼 미리 줄인다
+  for (const S of t.paths.slice(1)) if (use.includes(S.id)) for (const [f, a, b] of [[S.from - g.s, t.at(0, S.from).h, t.at(S.index, 6).h]]) if (g.path === 0 && f > -25 && f < 50 && Math.abs(wrap(a - b)) > 0.4) want = Math.min(want, Math.sqrt(64 + 8 * Math.max(0, f)));
+  // 끊긴 길 앞에서는 속도를 늦추지 않는다
+  if (g.path) for (let q = 0; q < 60; q += 2) if (ahead(q).gap) want = Math.max(want, 19);
+  const max = k => GEARS[k].max * phy.topSpeed;
+  let gear = [1, 2, 3, 4, 5].find(k => Math.max(g.v, 0) < max(k) * 0.86) ?? 5;
+  if (g.gear > gear && Math.max(0, g.v) > max(gear) * 0.7) gear = g.gear;
+  g.input = { steer: Math.max(-1, Math.min(1, err * 2.6)), thr: g.v < want && g.gear === gear ? 1 : 0, brk: g.v > want + 1 ? 1 : 0 };
+  if (g.gear !== gear && g.thr < 0.3 && g.shiftT <= 0) g.shift(Math.sign(gear - g.gear));
+}
+export function race(g, opt = {}) {
+  const DT = 1 / 60; let t = 0;
+  while (g.phase !== 'finished' && g.time < (opt.limit ?? 700)) {
+    drive(g, opt);
+    if ((t += DT) > (g.mission?.type === 'horn' ? 0.16 : opt.interval ?? 0.6)) { t = 0; solveOne(g); }
+    g.step(DT); opt.each?.(g);
+    g.events.length = 0;
+  }
+  return g;
+}

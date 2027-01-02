@@ -1,0 +1,56 @@
+export default {
+  mapId: 'frozen', version: 1, name: 'FROZEN PEAK', difficulty: '중상급', level: 3, estimate: '2분 30초 ~ 4분', medals: [175, 230, 310],
+  description: '눈 덮인 산을 올라 터널과 다리를 지나 내려오는 랠리 코스. 빙판에서는 미리, 부드럽게.',
+  features: ['빙판과 눈길', '터널과 철교', '얼어붙은 호수 횡단'],
+  vehicleType: 'rally', vehicleColor: '#1f5fa8',
+  spawnPosition: { p: 0.35, d: 0 }, finish: 37.4,
+  roadSegments: [{
+    id: 'main', half: 5.8, wall: 9, smooth: 4, surface: 'snow', edge: 'snowbank',
+    points: [
+      [0, -60, 0], [0, 60, 0], [-20, 170, 3], [-90, 260, 8], [-200, 290, 14], [-300, 240, 20], [-340, 150, 26], [-420, 95, 31], [-490, 160, 36], [-470, 260, 42],
+      [-420, 355, 48], [-330, 410, 54], [-220, 395, 60], [-130, 395, 64], [-88, 440, 66], [-130, 487, 69], [-220, 485, 73], [-330, 505, 78], [-410, 570, 82], [-395, 665, 84],
+      [-310, 725, 81], [-200, 700, 77], [-90, 690, 72], [20, 680, 66], [110, 620, 60], [130, 520, 53], [85, 430, 47], [115, 330, 41], [210, 300, 36], [300, 355, 30],
+      [385, 325, 25], [392, 235, 20], [320, 185, 16], [220, 212, 12], [120, 195, 9], [70, 120, 6], [90, 35, 3], [150, -30, 1], [150, -120, 0], [150, -180, 0],
+    ],
+    zones: [{ from: 3.4, to: 4.6, surface: 'ice' }, { from: 9.2, to: 10.2, surface: 'ice' }, { from: 16.2, to: 17, surface: 'ice' }, { from: 21.8, to: 23.4, surface: 'asphalt' }, { from: 24.4, to: 25.6, surface: 'wood' }, { from: 28.4, to: 29.4, surface: 'ice' }, { from: 33, to: 34, surface: 'ice' }],
+    structures: [{ from: 21.8, to: 23.4, type: 'tunnel' }, { from: 24.4, to: 25.6, type: 'bridge' }],
+    edges: [{ from: 5.6, to: 11, edge: 'rail' }, { from: 12.6, to: 15.5, edge: 'rail' }, { from: 17.5, to: 21.7, edge: 'rail' }, { from: 24.3, to: 25.7, edge: 'truss' }, { from: 26.5, to: 32, edge: 'rail' }],
+  }],
+  shortcuts: [
+    { id: 'notch', name: '바위틈 능선길', half: 3.5, wall: 5.2, surface: 'snow', edge: 'icerock', points: [[-330, 505, 78], [-315, 590, 84], [-265, 655, 82], [-200, 700, 77]] },
+    { id: 'lake', name: '얼어붙은 호수', half: 7, wall: 11, surface: 'ice', edge: 'flags',
+      points: [[392, 235, 20], [395, 150, 11], [350, 70, 2.2], [260, 20, 1.2], [200, -2, 1.2], [150, -40, 1]], zones: [{ from: 0, to: 1.3, surface: 'snow' }] },
+  ],
+  checkpoints: [{ p: 5.2, name: '첫 고개' }, { p: 11, name: '빙벽 길' }, { p: 15.6, name: '헤어핀 위' }, { p: 21.4, name: '정상 터널' }, { p: 27, name: '철교 건너' }, { p: 33.6, name: '호수 마을' }],
+  blockers: [
+    { type: 'horn', p: 6.5, skin: 'goats', title: '산양 떼가 길을 막았다' },
+    { type: 'arrows', p: 12.1, skin: 'snow', title: '눈사태로 길이 묻혔다' },
+    { type: 'timing', p: 21.6, skin: 'gate', title: '터널 차단기가 내려와 있다' },
+    { type: 'code', p: 26.4, skin: 'door', title: '산악 관문이 잠겨 있다' },
+  ],
+  obstacles: [
+    ['drift', 1.7, -3], ['cone', 2.6, 2], ['rock', 3.2, 3.4], ['drift', 5.5, 2.8], ['rock', 7.6, -3.4], ['drift', 8.6, 3], ['rock', 10.5, 3.2], ['drift', 13.1, -2.8],
+    ['cone', 15.8, 0], ['rock', 18.5, 3.2], ['drift', 19.5, -3], ['cone', 23.8, 2], ['cone', 23.85, 3.4], ['rock', 27.5, -3.4], ['drift', 30.4, 2.8], ['rock', 32.5, -3.2], ['drift', 35, 2.8],
+    ['drift', 1.5, 1.8, 'notch'], ['rock', 2.5, 3, 'lake'], ['rock', 3.3, -3, 'lake'],
+  ],
+  decorativeObjects: {
+    scatter: [
+      { type: 'snowpine', count: 900, min: 4, max: 130, scale: [0.7, 1.6] }, { type: 'snowrock', count: 170, min: 3, max: 80, scale: [0.7, 2.2] },
+      { type: 'cabin', count: 9, min: 12, max: 45, scale: [1, 1.2], area: [170, 120, 130] }, { type: 'cabin', count: 7, min: 12, max: 40, scale: [1, 1.2], area: [20, 60, 120] },
+      { type: 'icecrystal', count: 60, min: 4, max: 40, scale: [0.7, 1.6] }, { type: 'peak', count: 24, min: 90, max: 260, scale: [0.9, 2] },
+    ],
+    lamps: { every: 60, type: 'snowpole' },
+    roads: [[3.5, [-20, 170, 60, 200, 120, 195]], [3.5, [70, 120, 150, 110, 210, 120]]],
+    signs: [[1.3, '정상 84m'], [5.3, '급커브'], [16.7, '→ 능선길'], [21.3, '터널'], [24.2, '철교'], [30.7, '→ 호수 횡단']],
+  },
+  terrain: {
+    base: 2, ground: '#e9f2f7', corridor: '#f2f7fa', noise: 7, noiseScale: 60,
+    hills: [[-260, 620, 260, 70], [-420, 420, 160, 40], [-250, 180, 120, 20], [200, 480, 120, 34]],
+    water: [{ type: 'area', points: [300, -20, 390, 10, 430, 80, 400, 130, 330, 130, 250, 90, 190, 50, 195, -40, 240, -50], y: 0.9, color: '#a9d8ea', ice: true }],
+  },
+  physicsConfig: { grip: 12.5, offroadGrip: 7.5, offroadDrag: 0.28, accel: 1.05, brake: 13, topSpeed: 0.95, steer: 1.05, bite: 8, impact: 0.85, slope: 0.5 },
+  weatherConfig: { type: 'snow', fog: '#cfe0ec', near: 70, far: 420, particles: { type: 'snow', count: 700 }, gust: { period: 30, length: 8, near: 22, far: 140 } },
+  lightingConfig: { sky: '#8fb4d4', horizon: '#e3eef5', hemiSky: '#e6f2ff', hemiGround: '#8fa6bd', hemi: 1.9, sun: '#fff1dc', sunPower: 2.0, sunDir: [-60, 55, -30] },
+  palette: { road: '#c3d3df', line: '#ffffff', kerb: ['#1b2f52', '#f4f8fb'], accent: '#1b2f52', rock: '#7c8fa6', hill: ['#dfeaf2', '#b9cddd'] },
+  minimapData: { padding: 0.07, road: '#f5e8cd', shortcut: '#f36c32' },
+};

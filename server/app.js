@@ -1,0 +1,96 @@
+// HTTP + WebSocket 서버 조립. 테스트에서도 같은 함수를 쓴다.
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { openDb } from './db.js';
+import { createAuth, UserError } from './auth.js';
+import { RoomManager } from './rooms.js';
+import { Matchmaker } from './matchmaking.js';
+import { createApi, sameOrigin } from './api.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
+// 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
+const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
+const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'gear', 'act', 'reset']);
+
+export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data', 'game.db'), quiet = false } = {}) {
+  const db = openDb(dbFile), auth = createAuth(db), socks = new Map(), profiles = new Map();
+  const name = id => { let p = profiles.get(id); if (!p) { const u = db.user(id); p = { id, nickname: u?.nickname ?? '?', avatar: u?.avatar ?? 0, guest: !!u?.guest }; profiles.set(id, p); } return p; };
+  const stat = { loopMs: 0, loopMax: 0, late: 0, ticks: 0, sent: 0, bytes: 0, rtt: [], rejected: 0, started: Date.now() };
+  const hub = {
+    name, online: id => socks.has(id),
+    send(id, msg, lossy = false) { const ws = socks.get(id); if (!ws || ws.readyState !== 1 || (lossy && ws.bufferedAmount > 2e5)) return; const s = JSON.stringify(msg); stat.sent++; stat.bytes += s.length; ws.send(s); },
+  };
+  const rooms = new RoomManager(db, hub), queue = new Matchmaker(rooms, hub);
+  const realPort = () => server.address()?.port ?? port;
+  const lan = () => Object.values(os.networkInterfaces()).flat().filter(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.') && !VIRTUAL_MAC.test(a.mac)).sort((a, b) => (b.address === HOTSPOT) - (a.address === HOTSPOT)).map(a => `http://${a.address}:${realPort()}`);
+  const metrics = () => { const r = [...stat.rtt].sort((a, b) => a - b), t = process.memoryUsage(); return { uptime: Math.round((Date.now() - stat.started) / 1000), connections: socks.size, rooms: rooms.rooms.size, playing: [...rooms.rooms.values()].filter(x => x.match && !x.match.over).length, loopAvgMs: +stat.loopMs.toFixed(2), loopMaxMs: +stat.loopMax.toFixed(2), lateTicks: stat.late, ticks: stat.ticks, messagesSent: stat.sent, bytesSent: stat.bytes, rejectedInputs: stat.rejected, rttMedian: r.length ? r[r.length >> 1] : null, rttP95: r.length ? r[Math.floor(r.length * 0.95)] : null, heapMb: Math.round(t.heapUsed / 1e6) }; };
+  const api = createApi({ db, auth, rooms, queue, metrics, lan, onProfile: u => { profiles.delete(u.id); const r = rooms.of(u.id); if (r) rooms.broadcast(r); } });
+  const ipOf = req => req.socket.remoteAddress ?? '';
+
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'same-origin'); res.setHeader('x-frame-options', 'DENY');
+    try {
+      const url = new URL(req.url, 'http://x'); if (url.pathname.startsWith('/api/')) return await api(req, res, url, ipOf(req));
+      let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
+      const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
+      if (!file.startsWith(base + path.sep)) throw new Error('outside');
+      const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
+    } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  server.on('upgrade', (req, sock, head) => {
+    sock.on('error', () => {}); const user = sameOrigin(req) ? auth.user(req) : null;
+    if (!user) return sock.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    wss.handleUpgrade(req, sock, head, ws => connect(ws, user.id));
+  });
+  function connect(ws, id) {
+    const old = socks.get(id); if (old) { old.replaced = true; if (old.readyState === 1) old.send(JSON.stringify({ t: 'replaced' })); old.close(4001); }
+    socks.set(id, ws); ws.alive = true; let budget = 120, at = Date.now();
+    ws.on('error', () => {}); ws.on('pong', () => { ws.alive = true; });
+    ws.on('message', raw => {
+      const now = Date.now(); budget = Math.min(120, budget + (now - at) * 0.1); at = now; if (--budget < 0) { stat.rejected++; return; }
+      let m; try { m = JSON.parse(raw); } catch { return; } if (!m || typeof m !== 'object' || ws.replaced) return;
+      try { handle(id, ws, m); } catch (e) { if (e instanceof UserError) hub.send(id, { t: 'error', msg: e.message }); else console.error('[ws]', m.t, e); }
+    });
+    ws.on('close', () => { if (ws.replaced || socks.get(id) !== ws) return; socks.delete(id); queue.cancel(id); rooms.offline(id); });
+    hub.send(id, { t: 'hello', user: name(id), now: Date.now(), inRoom: !!rooms.of(id) }); rooms.resume(id);
+  }
+  function handle(id, ws, m) {
+    if (INPUT.has(m.t)) { if (!rooms.input(id, m)) stat.rejected++; return; }
+    if (m.t === 'ping') { if (Number.isFinite(m.rtt) && m.rtt >= 0 && m.rtt < 1e4) { stat.rtt.push(Math.round(m.rtt)); if (stat.rtt.length > 500) stat.rtt.shift(); } return hub.send(id, { t: 'pong', c: Number(m.c) || 0 }); }
+    if (m.t === 'create') { if (rooms.of(id)) throw new UserError('이미 방에 있어요.'); queue.cancel(id); const r = rooms.create(m, id); rooms.add(r, id, { roles: r.mode === 'practice' ? ['nav', 'steer', 'pedal'] : [] }); return rooms.sync(r); }
+    if (m.t === 'join') { queue.cancel(id); return void rooms.join(id, m.code); }
+    if (m.t === 'leave') return rooms.leave(id);
+    if (m.t === 'queue') {
+      if (m.mode !== 'coop' && m.mode !== 'versus') throw new UserError('없는 대기열이에요.');
+      const room = rooms.of(id);
+      if (!room) { if (!queue.enqueue(m.mode, [{ userId: id, pref: m.pref }])) throw new UserError('이미 찾고 있어요.'); return; }
+      // 3명이 준비된 협동 방은 팀째로 대전 대기열에 들어간다
+      if (m.mode !== 'versus' || room.mode !== 'coop' || room.hostId !== id || !rooms.canStart(room)) throw new UserError('3명이 모두 준비한 협동 방의 방장만 팀 대전을 찾을 수 있어요.');
+      const team = [...room.members.values()].map(x => ({ userId: x.userId, pref: x.roles[0] })); for (const p of team) rooms.leave(p.userId); return void queue.enqueue('versus', team);
+    }
+    if (m.t === 'unqueue') return queue.cancel(id);
+    rooms.act(id, m);
+  }
+
+  let last = performance.now(), acc = 0, n = 0;
+  const loop = setInterval(() => {
+    const t0 = performance.now(), d = (t0 - last) / 1000; last = t0; if (d > 0.1) stat.late++;
+    acc = Math.min(acc + d, 0.25); const steps = Math.floor(acc / DT); if (!steps) return; acc -= steps * DT;
+    rooms.tick(DT, steps, ++n % 2 === 0, Math.round(t0)); queue.tick(steps * DT);
+    const ms = performance.now() - t0; stat.ticks++; stat.loopMs += (ms - stat.loopMs) * 0.02; stat.loopMax = Math.max(stat.loopMax * 0.9995, ms);
+  }, 8);
+  const beat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, 15000);
+  const prune = setInterval(() => db.prune(), 3600e3);
+
+  await new Promise((ok, no) => { server.once('error', no); server.listen(port, ok); });
+  if (!quiet) { console.log(`\n  셋이서 한 대\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
+  return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(() => { db.close(); ok(); }, 30); }); server.closeAllConnections(); }) };
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15231f">
+<title>셋이서 한 대</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Crect x='-50' y='-50' width='100' height='100' rx='20' fill='%2315231f'/%3E%3Ccircle r='32' fill='none' stroke='%23f36c32' stroke-width='14'/%3E%3Ccircle r='9' fill='%23f5e8cd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
+</head>
+<body data-screen="boot">
+<div id="bg" aria-hidden="true"></div>
+<div id="page"></div>
+
+<div id="game">
+  <section id="view" aria-label="전방 시야"><div id="canvas"></div><i id="edge"></i></section>
+
+  <section id="dash">
+    <div id="steerPanel" class="panel">
+      <div class="wheelwrap">
+        <i class="edge" id="offL">왼쪽<br>이탈</i>
+        <div class="wheelbox">
+          <svg id="arc" viewBox="-120 -120 240 240" aria-hidden="true"><path id="arcBg" fill="none" stroke="var(--char)" stroke-width="9"/><path id="arcOn" fill="none" stroke="var(--orange)" stroke-width="9"/><path id="arcEnds" stroke="var(--cream)" stroke-width="3"/></svg>
+          <svg id="wheel" viewBox="-110 -110 220 220" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0">
+            <circle r="84" fill="none" stroke="var(--cream)" stroke-width="19"/>
+            <path d="M-78 -4 H-24 M78 -4 H24 M0 24 V78" stroke="var(--cream)" stroke-width="15"/>
+            <circle r="28" fill="var(--cream)"/><circle r="11" fill="var(--green)"/>
+            <path d="M0 -94 V-74" stroke="var(--orange)" stroke-width="15"/>
+          </svg>
+        </div>
+        <i class="edge" id="offR">오른쪽<br>이탈</i>
+      </div>
+      <p id="angle"><span id="angDir">가운데</span> <b class="num" id="angNum">0°</b></p>
+      <div class="keys"><kbd id="kA">A</kbd><span>핸들을 잡고 돌려도 돼요</span><kbd id="kD">D</kbd></div>
+      <p class="secret" id="codeA"></p>
+    </div>
+    <div id="pedalPanel" class="panel">
+      <div class="dialbox">
+        <svg id="dial" viewBox="-110 -110 220 190" aria-hidden="true"></svg>
+        <div class="dialnum"><output id="kmh" class="num">0</output><span>km/h</span></div>
+        <div class="gearnum"><output id="pGear" class="num">N</output><span>기어</span></div>
+      </div>
+      <div id="rpm" role="img" aria-label="엔진 회전수"><i></i></div>
+      <p id="rpmNote"></p>
+      <div class="pedals">
+        <button id="brk"><i></i><span>브레이크 <kbd>S</kbd></span><b class="num">0%</b></button>
+        <button id="thr"><i></i><span>악셀 <kbd>W</kbd></span><b class="num">0%</b></button>
+      </div>
+      <p class="secret" id="codeB"></p>
+    </div>
+  </section>
+
+  <header id="hud">
+    <div id="roleTag"></div>
+    <div id="clock" class="num">0:00.0</div>
+    <div id="track"><div id="line"></div><div id="tinfo"></div></div>
+    <div id="crew"></div>
+    <button id="mute">소리 끄기 <kbd>M</kbd></button>
+    <button id="quit">나가기</button>
+  </header>
+
+  <div id="navhud">
+    <div id="mapbox"><canvas id="map" width="360" height="360"></canvas><small id="attr"></small></div>
+    <div id="speedo"><span id="surface"></span><output id="navkmh" class="num">0</output><span>km/h</span></div>
+    <div id="gearbox">
+      <button data-gear="1" aria-label="기어 올리기">올림 <kbd>E</kbd></button>
+      <ol id="gears" class="num"></ol>
+      <button data-gear="-1" aria-label="기어 내리기">내림 <kbd>Q</kbd></button>
+    </div>
+    <div id="mission" hidden><header><b id="mTitle"></b><span id="mDist" class="num"></span></header><p id="mHelp"></p><div id="mBody"></div></div>
+    <div id="navkeys"><button id="resetBtn">도로로 복귀 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button></div>
+  </div>
+  <div id="calls" aria-label="빠른 외침"></div>
+  <div id="heard" aria-live="polite"></div>
+  <div id="cover" hidden></div>
+  <div id="bar2" hidden></div>
+  <div id="replaybar" hidden></div>
+  <div id="big" aria-live="polite"></div>
+</div>
+
+<div id="lost" hidden><div class="dialog"><h2 id="lostTitle">연결이 끊겼어요</h2><p id="lostText"></p><button class="primary" id="lostBtn" hidden></button></div></div>
+<div id="toast" role="status"></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

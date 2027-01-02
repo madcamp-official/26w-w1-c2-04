@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="racing.css">
 <link rel="stylesheet" href="ui.css">
-<link rel="preload" as="image" href="img/hero/kaist.webp" fetchpriority="high">
+<link rel="preload" as="image" href="img/hero/kaist.webp" media="(min-width:761px)" fetchpriority="high">
+<link rel="preload" as="image" href="img/hero/kaist-s.webp" media="(max-width:760px)" fetchpriority="high">
 <link rel="preload" as="font" href="fonts/BarlowCondensed-ExtraBoldItalic.ttf" type="font/ttf" crossorigin>
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
 </head>
@@ -70,6 +71,7 @@
     <div id="speedo"><span id="surface"></span><output id="navkmh" class="num">0</output><span>km/h</span></div>
     <div id="driver"><header>운전자 <b id="dState">대기</b></header><div class="dsteer"><i id="dSteer"></i></div><div class="dbar"><span>가속</span><i id="dThr"></i></div><div class="dbar brake"><span>제동</span><i id="dBrk"></i></div></div>
     <button id="gateBtn" hidden><strong>지름길 열기</strong> <span id="gateDist" class="num"></span> <kbd>F</kbd></button>
+    <button id="itemBtn" type="button" hidden></button>
     <div id="mission" hidden><header><b id="mTitle"></b><span id="mDist" class="num"></span><i id="mMark" aria-hidden="true"></i></header><p id="mHelp"></p><div id="mBody"></div></div>
     <div id="alarm" role="img" hidden></div>
     <div id="health" role="img"><svg viewBox="0 0 40 76" aria-hidden="true"><defs><clipPath id="carcut"><path d="M9 6Q20 0 31 6q3 3 3 11v42q0 9-4 12-10 4-20 0-4-3-4-12V17Q6 9 9 6z"/></clipPath></defs><path class="tyre" d="M2 14h5v13H2zM33 14h5v13h-5zM2 50h5v13H2zM33 50h5v13h-5z"/><g clip-path="url(#carcut)"><rect class="shell" width="40" height="76"/><rect class="fill" width="40" height="76"/></g><path class="glass" d="M11 25q9-5 18 0l-2 8H13zM13 54h14l2 7q-9 4-18 0z"/></svg></div>

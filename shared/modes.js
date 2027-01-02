@@ -3,15 +3,15 @@
 export const GAME_MODES = {
   SOLO: {
     size: 1, roles: ['solo'], types: ['coop'], // 혼자서 모든 조작을 맡는 기록 도전
-    can: { solo: ['steer', 'drift', 'pedal', 'boost', 'act', 'reset'] },
+    can: { solo: ['steer', 'drift', 'pedal', 'boost', 'act', 'reset', 'item'] },
   },
   TRIO: {
     size: 3, roles: ['nav', 'steer', 'pedal'],
-    can: { nav: ['boost', 'act', 'reset'], steer: ['steer', 'drift'], pedal: ['pedal'] },
+    can: { nav: ['boost', 'act', 'reset', 'item'], steer: ['steer', 'drift'], pedal: ['pedal'] },
   },
   DUO: {
     size: 2, roles: ['nav', 'drive'], gates: true, // 지름길은 네비게이터가 열어야 지나갈 수 있다
-    can: { nav: ['act', 'reset', 'open'], drive: ['steer', 'drift', 'pedal', 'boost'] },
+    can: { nav: ['act', 'reset', 'open', 'item'], drive: ['steer', 'drift', 'pedal', 'boost'] },
   },
 };
 export const MATCH_TYPES = { coop: { type: 'COOP', teams: 1 }, versus: { type: 'VERSUS', teams: 2 }, practice: { type: 'PRACTICE', teams: 1 } };

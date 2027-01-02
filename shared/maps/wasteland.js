@@ -1,5 +1,5 @@
 export default {
-  mapId: 'wasteland', version: 2, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 ~ 3분 30초', medals: [150, 200, 270],
+  mapId: 'wasteland', version: 3, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 ~ 3분 30초', medals: [150, 200, 270],
   description: '문명이 끝난 붉은 협곡. 끊긴 폐도로와 모래밭을 지나 바위산 너머 전초기지까지 달립니다.',
   features: ['협곡 점프 지름길', '모래밭 미끄러짐', '폐허 골목'],
   vehicleType: 'buggy', vehicleColor: '#c8551f',

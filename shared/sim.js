@@ -2,6 +2,7 @@ import { wrap, SURFACES } from './track.js';
 import { blockersOf, seeded } from './missions.js';
 import { tune } from './vehicles.js';
 import { DAMAGE, EVENTS, REACH, over, touching } from './events.js';
+import { ITEM } from './items.js';
 
 export const GEARS = {
   '-1': { max: 9, acc: 6.5 },
@@ -31,13 +32,14 @@ function power(r, gear) {
 }
 
 export class Game {
-  /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), hazards: 맵 이벤트 계획, seed: 문제를 정하는 시드 */
-  constructor(track, rng = Math.random, { gates = false, missions = null, hazards = [], vehicle = track.data.vehicleType, seed = Math.floor(rng() * 2 ** 32) } = {}) {
+  /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), hazards: 맵 이벤트 계획, items: 아이템 상자, seed: 문제를 정하는 시드 */
+  constructor(track, rng = Math.random, { gates = false, missions = null, hazards = [], items = [], vehicle = track.data.vehicleType, seed = Math.floor(rng() * 2 ** 32) } = {}) {
     this.track = track;
     this.vehicle = vehicle; this.physics = tune(track.physics, vehicle);
     this.blockers = blockersOf(track, missions);
     this.seed = seed;
     this.hazards = hazards; this.hazardN = 0; this.hazard = null; // 다음에 올 이벤트의 번호와 지금 벌어지는 이벤트 { i, t, mask, hurt }
+    this.items = items; this.taken = items.map(() => false); this.item = null; this.shieldT = 0; this.inkT = 0; this.hinted = false; // 팀마다 하나만 들 수 있다
     this.damage = 0; this.bumpT = 0; this.fixing = false; this.notes = []; // notes: 팀에게는 보내지 않고 리플레이에만 남기는 기록
     const { path, s, d } = track.spawn, p = track.at(path, s, d);
     Object.assign(this, {
@@ -49,7 +51,7 @@ export class Game {
       solved: this.blockers.map(() => false), hit: track.obstacles.map(() => false),
       gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
       mission: null, events: [], trace: [], traceT: 0, splits: [],
-      stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0, damage: 0, repair: 0 },
+      stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0, damage: 0, repair: 0, items: 0 },
     });
   }
 
@@ -57,6 +59,7 @@ export class Game {
   note(e) { this.notes.push(e); }
   /** 피해를 더한다(음수면 회복). 리플레이에서도 같은 상태를 그릴 수 있게 남긴다 */
   hurt(n) {
+    if (n > 0 && this.shieldT > 0) { this.shieldT = 0; this.emit('guard'); return; }
     if (n > 0) n *= this.physics.hurt;
     const v = clamp(this.damage + n, 0, DAMAGE.max); if (v === this.damage) return;
     if (n > 0) this.stats.damage += Math.round(v - this.damage);
@@ -159,7 +162,7 @@ export class Game {
     this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
-    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT', 'bumpT']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT', 'bumpT', 'shieldT', 'inkT']) this[k] = Math.max(0, this[k] - dt);
 
     if (this.damage >= DAMAGE.max && !this.air && !this.fixing) { // 탈락은 없다. 그 자리에서 잠깐 고치고 다시 달린다
       Object.assign(this, { fixing: true, hold: Math.max(this.hold, DAMAGE.repair), lat: 0, drift: 0, settleT: 0, boostT: 0, gear: 1 }); this.stats.repair++; this.emit('broken');
@@ -167,6 +170,7 @@ export class Game {
 
     if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else { this.autoGear(dt); this.stepDrift(dt); this.drive(dt); }
     this.collide();
+    this.pickItem();
     this.stepHazard(dt);
     this.checkpoint();
     this.stepMission(dt);
@@ -342,6 +346,28 @@ export class Game {
     });
   }
 
+  // ---- 아이템 ----
+  /** 지금 이 아이템이 쓸모 있는가. 아니면 상자에서 보호막이 나온다 */
+  useful(type) { return type === 'boost' ? this.boosts < BOOST.max : type === 'repair' ? this.damage >= ITEM.worn : type === 'hint' ? !this.hinted && this.blockers.some((_, i) => !this.solved[i] && i !== this.mission?.i) : true; }
+  pickItem() {
+    if (this.item || this.path !== 0 || this.air) return;
+    const i = this.items.findIndex((b, k) => !this.taken[k] && Math.abs(b.s - this.s) < 2.6 && Math.abs(b.d - this.d) < ITEM.reach); if (i < 0) return;
+    this.taken[i] = true; this.item = this.useful(this.items[i].type) ? this.items[i].type : 'shield'; this.stats.items++; this.note(`box${i}`); this.emit('item');
+  }
+  /** 들고 있던 아이템을 쓴다. 지금 써 봐야 소용없으면 쓰지 않고 그대로 둔다 */
+  useItem() {
+    const it = this.item; if (!it || this.phase !== 'race' || (it === 'boost' && this.boosts >= BOOST.max) || (it === 'repair' && (this.damage <= 0 || this.fixing))) return false;
+    this.item = null;
+    if (it === 'shield') this.shieldT = ITEM.shield;
+    if (it === 'boost') this.boosts++;
+    if (it === 'repair') this.hurt(-ITEM.heal);
+    if (it === 'sweep') this.track.obstacles.forEach((o, j) => { const a = o.s - this.s; if (!this.hit[j] && o.path === this.path && a > -2 && a < ITEM.sweep) this.hit[j] = 2; }); // 2: 부딪힌 것이 아니라 치운 것
+    if (it === 'hint') this.hinted = true;
+    this.emit(`use${it}`); return true;
+  }
+  /** 미니게임을 절반 푼 상태로 만든다. 틀려도 여기까지는 돌아가지 않는다 */
+  half(m) { const g = { horn: HORN_GOAL, balance: HOLD_GOAL, tune: TUNE_GOAL, whack: WHACK_GOAL, quiz: QUIZ_GOAL, timing: TIMING_GOAL }[m.type] ?? m.seq.length; m.n = m.base = m.type === 'balance' ? g / 2 : Math.floor(g / 2); this.hinted = false; }
+
   // ---- 맵 이벤트 ----
   /** 팀의 차가 정해진 거리까지 오면 시작한다. 경고가 먼저 나가고, 어디가 언제 위험한지는 pieces()가 정한다 */
   stepHazard(dt) {
@@ -380,13 +406,14 @@ export class Game {
       if (m.type === 'whack') { m.cell = this.int(6); m.left = WHACK_TIME; }
       if (m.type === 'tune') { m.pos = 0.5; m.target = this.station(0.5); } // 다음 주파수는 지금 바늘이 아니라 앞 주파수에서 떨어뜨린다
       if (m.type === 'balance') Object.assign(m, { x: this.rng() < 0.5 ? -0.2 : 0.2, vx: 0, wind: 0, windT: 0 });
+      if (this.hinted) this.half(m);
       this.mission = m;
       this.emit('mission');
     }
     const m = this.mission;
     if (!m) return;
     m.lock = Math.max(0, m.lock - dt);
-    if (m.type === 'horn') m.n = Math.max(0, m.n - dt * 1.5);
+    if (m.type === 'horn') m.n = Math.max(m.base ?? 0, m.n - dt * 1.5);
     if (m.type === 'memory' && m.show !== null && m.lock <= 0) {
       m.show += dt;
       if (m.show > m.seq.length * 0.65 + 0.3) m.show = null;
@@ -396,8 +423,8 @@ export class Game {
       // 거꾸로 선 막대처럼 가만두면 한쪽으로 기운다
       if ((m.windT -= dt) <= 0) { m.windT = 0.6 + this.rng() * 0.8; m.wind = (this.rng() - 0.5) * 1.1; }
       m.vx += (m.x * 2.1 + m.wind - m.vx * 0.9) * dt; m.x += m.vx * dt;
-      if (Math.abs(m.x) >= 1) { Object.assign(m, { x: 0, vx: 0, n: 0, held: false, lock: LOCK }); this.stats.miss++; this.emit('miss'); return; }
-      m.n = m.held ? Math.max(0, m.n + (Math.abs(m.x) < HOLD_ZONE ? dt : -dt * 0.8)) : 0; // 손을 대기 전에는 쌓이지 않는다
+      if (Math.abs(m.x) >= 1) { Object.assign(m, { x: 0, vx: 0, n: m.base ?? 0, held: false, lock: LOCK }); this.stats.miss++; this.emit('miss'); return; }
+      m.n = m.held ? Math.max(m.base ?? 0, m.n + (Math.abs(m.x) < HOLD_ZONE ? dt : -dt * 0.8)) : m.base ?? 0; // 손을 대기 전에는 쌓이지 않는다
       if (m.n >= HOLD_GOAL) this.solve();
     }
   }
@@ -407,7 +434,7 @@ export class Game {
   /** 순서표의 색대로 선을 잘라야 한다. 선의 자리는 매번 섞인다 */
   rewire(m) {
     const mix = () => { const a = [0, 1, 2, 3]; for (let i = 3; i > 0; i--) { const j = this.int(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    m.wires = mix(); m.seq = mix().map(c => m.wires.indexOf(c)); m.n = 0;
+    m.wires = mix(); m.seq = mix().map(c => m.wires.indexOf(c)); m.n = m.base ?? 0;
   }
   /** 암산, 이진수, 수열 중 하나. 보기 넷 가운데 답의 자리만 기억한다 */
   ask(m) {
@@ -451,11 +478,11 @@ export class Game {
     } else {
       this.stats.miss++;
       m.lock = LOCK;
-      if (['arrows', 'memory', 'code'].includes(m.type)) m.n = 0;
+      if (['arrows', 'memory', 'code'].includes(m.type)) m.n = m.base ?? 0;
       if (m.type === 'quiz' || m.type === 'wires') this.fresh(m);
       if (m.type === 'quiz') this.ask(m);
       if (m.type === 'wires') this.rewire(m);
-      if (m.type === 'whack') { m.n = Math.max(0, m.n - 1); this.nextCell(m); }
+      if (m.type === 'whack') { m.n = Math.max(m.base ?? 0, m.n - 1); this.nextCell(m); }
       if (m.type === 'memory') m.show = 0;
       this.emit('miss');
     }
@@ -474,7 +501,8 @@ export class Game {
     const m = this.mission, A = m?.type === 'code' ? m.seq.slice(0, 2).join('') : undefined, B = m?.type === 'code' ? m.seq.slice(2).join('') : undefined;
     if (nav) {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
-      o.dmg = Math.round(this.damage);
+      o.dmg = Math.round(this.damage); // 아이템은 네비게이터만 보고 쓴다
+      if (this.items.length) Object.assign(o, { item: this.item, taken: this.taken, shield: r(this.shieldT, 1), ink: r(this.inkT, 1), hinted: this.hinted });
       if (this.hazard) { const { i, t, mask } = this.hazard; o.hz = { ...this.hazards[i], i, t: r(t), mask }; }
       if (this.gates) Object.assign(o, { gates: this.gates, gate: this.gateAhead(), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
       if (m) {

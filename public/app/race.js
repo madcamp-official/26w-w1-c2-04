@@ -9,6 +9,7 @@ import { mixer } from './mixer.js';
 import * as effects from './effects.js';
 import { blockersOf } from '/shared/missions.js';
 import { DAMAGE } from '/shared/events.js';
+import { ITEMS } from '/shared/items.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, modeOf, getTrack, mapOf, settings } from './ui.js';
 import { send } from './net.js';
 
@@ -23,7 +24,7 @@ const mapped = () => (info?.gameMode === 'TRIO' ? has('pedal') : has('nav'));
 
 // ---------- 장면 ----------
 /** 맵은 네비게이터만 만든다. 나머지 역할은 운전석이나 뒷바퀴만 있는 작은 장면을 쓴다. WebGL 컨텍스트가 섞이지 않게 캔버스를 매번 새로 단다 */
-export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null, car = null) {
+export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null, car = null, items = null) {
   track = getTrack(mapId); ride = car ?? track.data.vehicleType; $('wheel').dataset.car = ride; blocks = blockersOf(track, missions); $('mission').dataset.map = mapId; clear();
   if (!roles.length) return;
   const c = el('canvas', { id: 'c' });
@@ -33,7 +34,7 @@ export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions
     booth = createBooth(c, { kind, mapId, type: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
   }
   $('canvas').replaceChildren(c);
-  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, vehicle: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
+  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, items, vehicle: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('canvas').replaceChildren(); $('boothCanvas').replaceChildren(); }
 export const trackVersion = mapId => getTrack(mapId).version;
@@ -48,8 +49,8 @@ export function start(d, resumed = false) {
   info = d; mine = d.roles; replay = null;
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
   const car = d.cars?.[d.team] ?? null;
-  if (track?.id !== d.mapId || want !== now || (car && car !== ride) || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions, car);
-  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = $('alarm').hidden = true; }
+  if (track?.id !== d.mapId || want !== now || (car && car !== ride) || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions, car, d.items);
+  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = $('alarm').hidden = $('itemBtn').hidden = true; }
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
   playing = true; spare = [];
@@ -148,7 +149,7 @@ function hud(d) {
   if (has('nav') && 'x' in d) {
     txt($('navkmh'), d.kmh);
     $('edge').classList.toggle('on', !!d.off); txt($('surface'), d.off ? '도로 밖' : SURFACE[d.surface] ?? '');
-    mission(d.m); alarm(d.hz); health(d.dmg, d.fixing);
+    mission(d.m); itemSlot(d); alarm(d.hz); health(d.dmg, d.fixing);
     const G = d.gate; $('gateBtn').hidden = !G; if (G) txt($('gateDist'), `${G.dist} m`);
     if (d.gates && !has('drive')) { scale($('dThr'), 'X', d.thr); scale($('dBrk'), 'X', d.brkp); $('dSteer').style.left = `${50 + d.steer * 46}%`; txt($('dState'), d.boost > 0 ? '부스터' : d.drift ? '드리프트' : d.brkp > 0.1 ? '브레이크' : d.thr > 0.1 ? '가속' : '대기'); }
   }
@@ -174,6 +175,16 @@ const SIGN = { // 삼각 표지 안에 들어가는 그림. 글 대신 모양으
   rock: '<path d="M38 24l14-3 9 9-4 13-15 2-8-9z"/><path d="M30 58l10-5 8 5-1 10H29zM56 55l11-2 6 8-4 7H56z"/>',
   robot: '<rect x="33" y="33" width="34" height="25" rx="6"/><path d="M62 33V21h3v12z"/><circle cx="41" cy="63" r="6"/><circle cx="59" cy="63" r="6"/>',
 };
+const PACK = { // 아이템 그림
+  shield: '<path d="M24 5 41 11v12c0 11-7 17-17 21C14 40 7 34 7 23V11z"/><path class="cut" d="m16 24 6 6 11-13"/>', boost: '<path d="M27 3 9 27h12l-3 18 21-26H26z"/>', repair: '<path d="M43 12a11 11 0 0 1-15 12L14 42a5 5 0 0 1-8-7l16-15A11 11 0 0 1 35 5l-7 8 1 6 6 1z"/>',
+  sweep: '<path d="M31 4h5l-7 21h-5zM12 26h24l5 17H7z"/><path class="cut" d="M15 42v-8m8 8v-8m9 8v-8"/>', hint: '<path d="M24 4a14 14 0 0 0-8 25v5h16v-5A14 14 0 0 0 24 4zM17 37h14v3l-4 4h-6l-4-4z"/>', ink: '<path d="M24 4c6 10 14 16 14 25a14 14 0 0 1-28 0C10 20 18 14 24 4z"/><path class="cut" d="M16 30a8 8 0 0 0 7 7"/>',
+};
+/** 들고 있는 아이템. 비어 있으면 빈 칸만 보인다 */
+function itemSlot(d) {
+  const e = $('itemBtn'), on = 'item' in d; e.hidden = !on || d.phase === 'finished'; if (!on) return; const k = `${d.item}|${d.hinted}`; e.style.setProperty('--k', d.shield > 0 ? d.shield / 5 : 0); e.classList.toggle('live', d.shield > 0);
+  if (e.dataset.k === k) return; e.dataset.k = k; e.disabled = !d.item; const I = ITEMS[d.item]; e.classList.toggle('full', !!I); e.classList.toggle('hinted', !!d.hinted); e.title = I?.help ?? ''; e.setAttribute('aria-label', I ? `아이템 쓰기: ${I.name}. ${I.help}` : '가진 아이템 없음');
+  e.innerHTML = `<i><svg viewBox="0 0 48 48" aria-hidden="true">${PACK[d.item] ?? ''}</svg></i><strong>${I?.name ?? '아이템'}</strong><kbd>Q</kbd>`;
+}
 let hzKey = '';
 /** 경고: 표지판 그림, 도로 단면에서 비어 있는 쪽, 위험해지기까지 줄어드는 테두리 */
 function alarm(h) {
@@ -264,6 +275,7 @@ addEventListener('keydown', e => {
   if (digit && !(m && ['memory', 'code', 'quiz', 'wires', 'whack'].includes(m.type))) { $('calls').children[digit - 1]?.click(); return; }
   if (!has('nav')) return;
   if (c === 'KeyE' && boosts()) send({ t: 'boost' });
+  if (c === 'KeyQ' && last?.item) send({ t: 'item' });
   if (c === 'KeyF' && last?.gate) send({ t: 'open' });
   if (c === 'KeyR') send({ t: 'reset' });
   if (c === 'KeyC') scene?.toggleCam();
@@ -283,6 +295,7 @@ $('boostBtn').onclick = e => { send({ t: 'boost' }); e.currentTarget.blur(); };
 $('driftBtn').onpointerdown = e => { e.preventDefault(); $('driftBtn').setPointerCapture(e.pointerId); touch.drift = true; };
 $('driftBtn').onpointerup = $('driftBtn').onpointercancel = $('driftBtn').onlostpointercapture = () => { touch.drift = false; };
 $('gateBtn').onclick = e => { send({ t: 'open' }); e.currentTarget.blur(); };
+$('itemBtn').onclick = e => { send({ t: 'item' }); e.currentTarget.blur(); };
 $('mic').onclick = e => { toggleMic(); e.currentTarget.blur(); };
 $('resetBtn').onclick = e => { send({ t: 'reset' }); e.currentTarget.blur(); };
 $('camBtn').onclick = e => { scene?.toggleCam(); e.currentTarget.blur(); };
@@ -356,11 +369,11 @@ function pedalMap(d, dt) { spot ??= { x: d.x, z: d.z, h: d.h }; const k = Math.h
 let closeReplay = () => {};
 /** runs: [{ team, replay:[x,z,h,y], splits, events }]. 저장된 주행 경로를 그대로 다시 그린다 */
 export function openReplay(mapId, runs, onclose) {
-  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions, runs[0].vehicle); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
+  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions, runs[0].vehicle, runs[0].items); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
   const len = (Math.max(...runs.map(r => r.replay.length)) - 1) / 10;
   replay = { runs, t: 0, len, on: true, rate: 1, wait: true }; playing = true; const run_ = replay; ready().then(() => { run_.wait = false; }); // 차와 맵이 다 뜬 뒤에 돌린다
   $('game').className = 'nav replay hasmap'; effects.clear(); $('mic').hidden = true;
-  for (const id of ['mission', 'alarm', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
+  for (const id of ['mission', 'itemBtn', 'alarm', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
   txt($('attr'), track.data.attribution ? '© OpenStreetMap' : '');
   $('roleTag').replaceChildren(mark(), el('b', { textContent: '리플레이' })); delete $('roleTag').dataset.rank;
   const play = el('button', { textContent: '멈춤', onclick: () => { if (replay.t >= len) replay.t = 0; replay.on = !replay.on; txt(play, replay.on ? '멈춤' : '재생'); } });
@@ -381,7 +394,8 @@ function hazardAt(run, past, t) {
 function playReplay(dt) {
   const R = replay; if (R.on && !R.wait) { R.t = Math.min(R.len, R.t + dt * R.rate); R.seek.value = R.t; }
   const run = R.runs[0], t = R.t, past = run.events.filter(e => e.t <= t), n = past.filter(e => e.type === 'solve').length, cp = run.splits.filter(x => x <= t).length;
-  const s = { ...pose(run, t), time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [], ...hazardAt(run, past, t) }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
+  const used = past.findLast(e => e.type === 'useshield'), kept = used && !past.some(e => e.type === 'guard' && e.t >= used.t) ? Math.max(0, 5 - (t - used.t)) : 0, taken = []; for (const e of past) if (/^box\d/.test(e.type)) taken[+e.type.slice(3)] = true;
+  const s = { ...pose(run, t), shield: kept, taken, time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [], ...hazardAt(run, past, t) }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
   scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color, otherCar: R.runs[1]?.vehicle }); drawMap(s);
   txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), ''); health(s.dmg);
 }

@@ -6,10 +6,11 @@ import { buildCar, NEON } from './render/concept.js';
 import { createWeather, createSpray } from './render/weather.js';
 import { createMaterials, createSky } from './render/materials.js';
 import { LOOK } from './render/look.js';
+import { createBoxes, createShield } from './render/items.js';
 import { CINE, coast, party, shoot } from './render/cinema.js';
 
 /** 캔버스 하나에 맵 하나. 맵이 바뀌면 dispose 후 다시 만든다. */
-export function createScene(canvas, track, { quality = 'medium', color, gates = false, missions = null, vehicle = track.data.vehicleType, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
+export function createScene(canvas, track, { quality = 'medium', color, gates = false, missions = null, items = null, vehicle = track.data.vehicleType, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
   const calm = !motion; // 카메라 효과(출발 연출, 시야각 변화, 흔들림)를 끈 상태
   const { data } = track, look = LOOK[data.mapId] ?? LOOK.kaist, L = look.light;
   if (!['low', 'medium', 'high'].includes(quality)) quality = 'medium';
@@ -28,7 +29,7 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
   sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Q.shadow || 1, Q.shadow || 1); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2.5;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 260 });
   scene.add(sun, sun.target);
-  const world = buildWorld(track, mats, { gates, missions }); scene.add(world.root);
+  const world = buildWorld(track, mats, { gates, missions }); scene.add(world.root); const boxes = createBoxes(track, items, mats), shield = createShield(mats); scene.add(boxes.root, shield.o);
   const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = { wasteland: '#d3955a', frozen: '#f2f7fa', jungle: '#8f7355' }[data.mapId] ?? '#c9bda6'; // 길 밖의 흙먼지. 풀 색을 쓰면 연기가 초록빛이 된다
 
   const car = buildCar(vehicle, color, { quality });
@@ -54,10 +55,10 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
   const lens = (want, dt) => { const next = fov + (want - fov) * (1 - Math.exp(-dt * 3.2)); if (Math.abs(next - camera.fov) > 0.02) { camera.fov = next; camera.updateProjectionMatrix(); } fov = next; };
   function world_(s, dt) {
     world.blockers.forEach((b, i) => { b.p = s.solved?.[i] ? Math.min(1, b.p + dt / 1.1) : 0; if (Math.hypot(b.g.position.x - s.x, b.g.position.z - s.z) < 420) b.update(b.p, t, s.m?.i === i ? s.m : null); });
-    world.obstacles.forEach((h, i) => { h.p = s.hit?.[i] && !h.oil ? Math.min(1, h.p + dt * 2) : 0; h.g.visible = h.p < 1; h.g.position.y = h.y + Math.sin(h.p * Math.PI) * 3; h.g.rotation.z = h.p * 5; });
+    world.obstacles.forEach((h, i) => { h.p = s.hit?.[i] && (!h.oil || s.hit[i] === 2) ? Math.min(1, h.p + dt * 2) : 0; h.g.visible = h.p < 1; h.g.position.y = h.y + Math.sin(h.p * Math.PI) * 3; h.g.rotation.z = h.p * 5; });
     world.gates.forEach((b, i) => { b.p = s.gates?.[i] ? Math.min(1, b.p + dt / 0.9) : 0; b.arm.rotation.z = b.p * b.p * (3 - 2 * b.p) * 1.35; });
     world.cps.forEach((ms, i) => ms.forEach(m => { const on = i === (s.cp ?? 0); m.visible = on || i === (s.cp ?? 0) - 1; m.material.color.set(on ? '#f36c32' : '#9ed6b5'); m.material.opacity = on ? 0.14 + Math.sin(t * 4) * 0.05 : 0.12; }));
-    world.events(s.hz); world.anim.forEach(f => f(dt, t, s));
+    boxes.update(s.taken, dt, t); shield.update(s, dt); world.events(s.hz); world.anim.forEach(f => f(dt, t, s));
   }
   /** 느린 기기에서는 해상도 → 그림자 순으로 자동으로 낮춘다 */
   function adapt(dt) {

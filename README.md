@@ -29,7 +29,7 @@ npm start
 
 ### SOLO
 
-혼자 전부 조작합니다. W/S 가속·브레이크, A/D 조향, 스페이스 드리프트, Shift 부스터, R 복귀, C 시점. 미션이 뜨면 화면에 적힌 키를 누릅니다.
+혼자 전부 조작합니다. W/S 가속·브레이크, A/D 조향, 스페이스 드리프트, Shift 부스터, Q 아이템, R 복귀, C 시점. 미션이 뜨면 화면에 적힌 키를 누릅니다.
 
 마우스로 화면을 끌면 어느 모드에서나 시점이 돌고, 휠로 거리를 바꿉니다. 잠시 놓아두면 제자리로 돌아옵니다.
 
@@ -37,7 +37,7 @@ npm start
 
 | 역할 | 보이는 것 | 조작 |
 |---|---|---|
-| 네비게이터 | 도로, 속도, 부스터, 미션 | E 부스터, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
+| 네비게이터 | 도로, 속도, 부스터, 미션, 아이템 | E 부스터, Q 아이템, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
 | 핸들 | 운전석 안(핸들, 계기판), 핸들 각도, 좌우 이탈 경고, 암호 앞 두 자리 | A/D, 드래그, 스페이스 드리프트 (혼자 연습할 때는 Shift) |
 | 페달 | 미니맵(팀에서 혼자 봄), 뒷바퀴와 바닥, 속도계, 회전수, 기어, 암호 뒤 두 자리 | W/S, 터치. 변속은 자동, 멈춘 뒤 S를 계속 누르면 후진 |
 
@@ -45,7 +45,7 @@ npm start
 
 | 역할 | 보이는 것 | 조작 |
 |---|---|---|
-| 네비게이터 | 도로, 미니맵, 속도, 미션, 운전자의 조작 상태 | F 지름길 열기, R 복구, C 시점, 미션은 스페이스, 방향키, 숫자 |
+| 네비게이터 | 도로, 미니맵, 속도, 미션, 운전자의 조작 상태 | F 지름길 열기, Q 아이템, R 복구, C 시점, 미션은 스페이스, 방향키, 숫자 |
 | 운전자 | 운전석 안(핸들, 계기판, 페달 상태), 순위, 진행률, 암호 네 자리 | A/D 조향, W/S 가속·브레이크, 스페이스 드리프트, Shift 부스터 |
 
 DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에서 열 수 있습니다.
@@ -73,6 +73,19 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 - 차는 세단, 랠리, 지프, 버기 네 종입니다. 능력치는 맵의 `physicsConfig`에 곱하는 배수(모두 ±8% 안, `shared/vehicles.js`)이고 부딪히는 크기는 같습니다. 대기실에서 팀원 누구나 자기 팀 차를 바꾸고(준비한 사람이 있으면 불가), 솔로는 메인 화면에서 고릅니다. 고르지 않은 팀과 자동 매칭은 맵의 원래 차로 달립니다.
 - 충돌, 부스터 부족, 미끄러짐은 알림 창 대신 화면 전체 효과와 소리로 알립니다. Windows에서 애니메이션을 꺼 두었어도 게임 안 연출은 나오며, 설정의 `주행 연출`에서 끌 수 있습니다.
 
+### 아이템
+
+상자는 맵마다 판마다 대여섯 곳에 놓입니다 (`shared/items.js`). 지나가면 하나를 얻고, 팀당 하나만 들 수 있어 이미 있으면 먹지 않습니다. 상자는 팀마다 따로이고, 대전 두 팀은 같은 상자에서 같은 아이템을 얻습니다. DUO와 TRIO에서는 네비게이터만 보고 씁니다.
+
+| 아이템 | 효과 | 상자에서 보호막으로 바뀌는 경우 |
+|---|---|---|
+| 보호막 | 5초 안의 첫 충돌·이벤트 피해를 막음 | - |
+| 부스터 충전 | 부스터 하나 추가 | 이미 2개 |
+| 수리 키트 | 차량 상태 40 회복 | 피해 20 미만 |
+| 청소차 | 앞 80 m의 작은 장애물 제거 | - |
+| 힌트 | 다음 미니게임이 절반 풀린 채로 시작 | 남은 미니게임 없음 |
+| 먹물 (대전만) | 상대 네비게이터의 화면 가장자리를 3초 가림 | - |
+
 ## 기준
 
 - 완주: 체크포인트를 순서대로 모두 지나고 결승선 통과. 복귀와 낙하는 3초 정지.
@@ -85,14 +98,14 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ## 구조
 
 ```
-shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, vehicles.js 차 네 종의 배수, maps/ 맵 4종, calls.js 외침
+shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, vehicles.js 차 네 종의 배수, items.js 아이템 상자의 배치와 내용, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
           db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 맵 3D, booth.js 운전석과 뒷바퀴 3D
 test/     자동 테스트
 ```
 
-새 맵은 `shared/maps/`에 데이터 파일을 만들고 `index.js`의 `MAPS`에 추가하면 됩니다. 메인 사진은 `public/img/hero/<mapId>.webp`, 미니맵 배경은 `public/img/map/<mapId>.webp`. 코스를 바꾸면 `version`을 올리세요. 기록이 새로 시작됩니다.
+새 맵은 `shared/maps/`에 데이터 파일을 만들고 `index.js`의 `MAPS`에 추가하면 됩니다. 메인 사진은 `public/img/hero/<mapId>.webp`(가로 2560)와 작은 화면용 `<mapId>-s.webp`, 미니맵 배경은 `public/img/map/<mapId>.webp`. 코스를 바꾸면 `version`을 올리세요. 기록이 새로 시작됩니다.
 
 ### 방 상태
 
@@ -120,7 +133,7 @@ test/     자동 테스트
 | GET /api/stats?gameMode=DUO\|TRIO | 통계, 맵별 기록. 기본은 TRIO |
 | GET /api/ranking?kind=time\|friends\|rating\|points&map=&gameMode= | 랭킹 |
 | GET, POST /api/friends | 목록, `{nickname, remove?}` |
-| GET /api/replay?match=&team= | 주행 경로, 이벤트, 미션 배치, 맵 이벤트 계획 |
+| GET /api/replay?match=&team= | 주행 경로, 이벤트, 미션 배치, 맵 이벤트 계획, 아이템 상자 |
 | GET /api/metrics | 접속 수, 틱 시간, 왕복 지연, 거부한 입력 수 |
 
 ### WebSocket
@@ -136,13 +149,13 @@ test/     자동 테스트
 | car | `car` (`sedan`, `rally`, `jeep`, `buggy`, 또는 맵의 원래 차로 돌리는 `null`). 항상 보낸 사람의 팀에 적용 |
 | config, start | 방장 전용 |
 | loaded | `version` (맵 버전이 다르면 거절) |
-| steer, drift, pedal, boost, act, reset, open | 주행 입력. 자기 역할에 허락된 것만 |
+| steer, drift, pedal, boost, act, reset, open, item | 주행 입력. 자기 역할에 허락된 것만 |
 | voice, rtc | `on` / `to, data`. 음성 연결 정보. 마이크를 켠 같은 팀원에게만 전달 |
 | call, cover, again, ping | 외침, 빈 역할 이어받기, 다시 하기, 지연 측정 |
 
 보내는 메시지: `hello, room, left, queue, load, start, resume, s`(초당 30회, 역할별로 다른 내용)`, call, rtc, result, error, replaced, stale, pong`
 
-`load`, `start`, `resume`의 `missions`는 도로를 보는 네비게이터와 솔로에게만 갑니다. 시드와 정답은 보내지 않습니다. 맵 이벤트 자리도 미리 보내지 않고, 시작하면 `s.hz`로 네비게이터와 솔로에게만 보냅니다. `s.dmg`는 차량 피해입니다.
+`load`, `start`, `resume`의 `missions`는 도로를 보는 네비게이터와 솔로에게만 갑니다. `items`는 상자의 자리만 담고, 내용은 먹은 뒤 `s.item`으로 네비게이터와 솔로에게만 갑니다. 시드와 정답은 보내지 않습니다. 맵 이벤트 자리도 미리 보내지 않고, 시작하면 `s.hz`로 네비게이터와 솔로에게만 보냅니다. `s.dmg`는 차량 피해입니다.
 
 ## 시험
 
@@ -156,6 +169,7 @@ npm run test:load 30  # 3대3 방 30개, 180명 접속
 
 - `public/render/look.js`: 맵별 햇빛, 안개, 재질, 가로수. 그림에만 쓰는 값이라 바꿔도 기록과 리플레이는 그대로입니다.
 - `materials.js` 텍스처와 하늘, `concept.js`와 `vehicles.js` 차량, `bodies.js` 차종별 차체(세단·랠리는 실사 모델의 윤곽 변형, 지프·버기는 코드로 만든 차체), `steering.js` 핸들(화면 아래 그림 `img/ctl/wheel-*.webp`도 이 모델을 찍은 것), `showroom.js` 대기실 미리보기, `vegetation.js` 나무와 풀(스캔한 식물 사진), `buildings.js` KAIST 건물, `world.js` 지형과 길.
+- `structures.js` 덩굴, 밧줄 다리, 눈 쌓인 철교, 천막 관문, `wildlife.js` 동물, `items.js` 아이템 상자와 보호막.
 - 설정에서 높음, 중간, 낮음을 고를 수 있습니다. 해상도, 그림자, 나무 거리, 입자 수만 달라지고 물리와 통신은 같습니다.
 - 텍스처와 모델은 그 맵을 열 때만 받습니다. 길을 못 보는 역할은 맵을 아예 만들지 않고 차의 일부만 그립니다.
 

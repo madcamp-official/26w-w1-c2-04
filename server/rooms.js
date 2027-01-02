@@ -4,6 +4,7 @@ import { MAPS, getTrack } from '../shared/maps/index.js';
 import { drawMissions } from '../shared/missions.js';
 import { isVehicle } from '../shared/vehicles.js';
 import { drawEvents } from '../shared/events.js';
+import { drawItems, placesOf } from '../shared/items.js';
 import { Match } from './match.js';
 import { MATCH_TYPES, modeOf, playable, sizeOf } from '../shared/modes.js';
 import { UserError } from './auth.js';
@@ -180,14 +181,14 @@ export class RoomManager {
   load(room) {
     if (room.mapId === 'random') { room.picked = 'random'; room.mapId = mapIds[Math.floor(this.rng() * mapIds.length)]; }
     // 이번 판의 배치를 정한다. 시드와 정답은 서버 밖으로 나가지 않는다
-    room.seed = Math.floor(this.rng() * 2 ** 32); room.missions = drawMissions(room.mapId, room.seed, { code: room.gameMode !== 'SOLO' }); room.hazards = drawEvents(getTrack(room.mapId), room.seed);
+    room.seed = Math.floor(this.rng() * 2 ** 32); room.missions = drawMissions(room.mapId, room.seed, { code: room.gameMode !== 'SOLO' }); room.hazards = drawEvents(getTrack(room.mapId), room.seed); room.items = drawItems(getTrack(room.mapId), room.seed, { hazards: room.hazards, versus: room.mode === 'versus' });
     room.track = getTrack(room.mapId); this.go(room, 'LOADING'); room.timer = T.load; room.notice = null;
     for (const m of room.members.values()) m.loaded = false;
     this.broadcast(room);
     for (const id of room.members.keys()) this.sendLoad(room, id);
   }
   /** 길을 막는 것이 무엇인지는 도로를 보는 사람에게만 알린다 */
-  sendLoad(room, id) { const sees = room.members.get(id).roles.some(r => r === 'nav' || r === 'solo'); this.hub.send(id, { t: 'load', mapId: room.mapId, version: room.track.version, missions: sees ? room.missions : undefined, cars: this.carsOf(room) }); }
+  sendLoad(room, id) { const sees = room.members.get(id).roles.some(r => r === 'nav' || r === 'solo'); this.hub.send(id, { t: 'load', mapId: room.mapId, version: room.track.version, missions: sees ? room.missions : undefined, items: sees ? placesOf(room.items) : undefined, cars: this.carsOf(room) }); }
   /** 실제로 달리는 차. 고르지 않은 팀과 자동 매칭은 맵의 원래 차 */
   carsOf(room) { return room.cars.slice(0, teamsOf(room)).map(c => (room.origin === 'custom' && c) || room.track.data.vehicleType); }
   async countdown(room) {
@@ -195,8 +196,8 @@ export class RoomManager {
     try {
     const teams = Array.from({ length: teamsOf(room) }, (_, t) => [...room.members.values()].filter(m => m.team === t));
     const limit = room.mode === 'versus' ? room.timeLimit : T.coopLimit;
-    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit, plan: { seed: room.seed, missions: room.missions, hazards: room.hazards } });
-    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams, missions: room.missions, hazards: room.hazards, seed: room.seed, cars: this.carsOf(room) }); room.saved = false; room.finishing = false;
+    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit, plan: { seed: room.seed, missions: room.missions, hazards: room.hazards, items: room.items } });
+    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams, missions: room.missions, hazards: room.hazards, items: room.items, seed: room.seed, cars: this.carsOf(room) }); room.saved = false; room.finishing = false;
     for (const m of room.members.values()) if (!m.online) room.match.setOnline(m.userId, false);
     if (!this.rooms.has(room.code) || room.state !== 'LOADING' || ![...room.members.values()].every(m=>m.online && m.loaded)) { this.persistence.write('abortMatch', id); return; }
     room.ghosts = new Map();
@@ -209,7 +210,7 @@ export class RoomManager {
   startInfo(room, userId) {
     const f = room.match.find(userId); if (!f) return {};
     const sees = f.player.roles.some(r => r === 'nav' || r === 'solo'), ghost = sees && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
-    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost: ghost?.replay ?? null, ghostCar: ghost?.vehicle ?? room.track.data.vehicleType, cars: room.match.teams.map(t => t.game.vehicle), missions: sees ? room.missions : undefined };
+    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost: ghost?.replay ?? null, ghostCar: ghost?.vehicle ?? room.track.data.vehicleType, cars: room.match.teams.map(t => t.game.vehicle), missions: sees ? room.missions : undefined, items: sees ? placesOf(room.items) : undefined };
   }
   /** 재접속한 사람에게 현재 상태를 그대로 돌려준다 */
   resume(userId) {

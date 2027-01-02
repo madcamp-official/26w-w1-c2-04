@@ -1,5 +1,6 @@
 // 경기 하나. 팀마다 Game(차 한 대)을 돌리고, 승패와 통계를 서버 데이터로만 계산한다.
 import { Game } from '../shared/sim.js';
+import { ITEM } from '../shared/items.js';
 import { GAME_MODES, modeOf, allows } from '../shared/modes.js';
 
 export const ROLES = GAME_MODES.TRIO.roles;
@@ -8,10 +9,10 @@ const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : nul
 
 export class Match {
   /** teams: [[{ userId, roles }]], missions, hazards, seed: 이 경기의 미니게임과 맵 이벤트 배치. 두 팀이 같은 것을 받는다 */
-  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, cars = [], seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
-    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, hazards, seed, over: false, graceEnd: null, clock: 0 });
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, items, cars = [], seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
+    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, hazards, items, seed, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, seed, vehicle: cars[index] ?? undefined }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, items, seed, vehicle: cars[index] ?? undefined }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }
@@ -28,6 +29,7 @@ export class Match {
     if (m.t === 'drift' && has('drift')) { if (typeof m.on !== 'boolean') return false; g.input.drift = m.on; note('d', +m.on); return true; }
     if (g.phase !== 'race' || !has(m.t)) return false;
     if (m.t === 'open') { if (!g.openGate()) return false; note('o', 1); return true; }
+    if (m.t === 'item') { if (!g.useItem()) return false; note('i', 1); return true; }
     if (m.t === 'boost') { g.boost(); note('b', 1); return true; }
     if (m.t === 'act' && (typeof m.v === 'number' || typeof m.v === 'string' && /^[LURD]$/.test(m.v))) { g.missionInput(m.v); note('a', m.v); return true; }
     if (m.t === 'reset') { g.reset(); note('r', 1); return true; }
@@ -47,6 +49,7 @@ export class Match {
       const g = t.game; g.step(dt);
       for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && e !== 'empty' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
       for (const e of g.notes) if (t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]);
+      if (g.events.includes('useink')) for (const o of live) if (o !== t) { o.game.inkT = ITEM.ink; (o.out ??= []).push('inked'); } // 먹물은 상대 팀에게 간다
       g.events.length = g.notes.length = 0;
       // 오래 끊긴 사람의 역할은 팀원이 이어받을 수 있게 풀어 둔다. 돌아왔을 때 아직 비어 있으면 되찾는다
       for (const p of t.players) if (!p.online && p.roles.length && (p.offT = (p.offT ?? 0) + dt) > COVER_AFTER) { p.stash = p.roles; p.roles = []; t.changed = true; }

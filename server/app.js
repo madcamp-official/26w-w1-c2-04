@@ -36,7 +36,7 @@ const versioned = (html, v) => html.replace(/(href|src)="(?![a-z]+:|[/#])/g, `$1
   .replace(/<script type="importmap">.*?<\/script>/s, `<script type="importmap">${JSON.stringify({ imports: { three: `/v-${v}/vendor/three/three.module.js`, '/vendor/': `/v-${v}/vendor/`, '/shared/': `/v-${v}/shared/` } })}</script>`);
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
-const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset', 'open']);
+const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset', 'open', 'item']);
 
 export async function startServer({ port = 3000, host, dbFile, databaseUrl = process.env.DATABASE_URL, schema, quiet = false } = {}) {
   const db = await openDb({dbFile,databaseUrl,schema}), auth = createAuth(db), socks = new Map(), profiles = new Map();

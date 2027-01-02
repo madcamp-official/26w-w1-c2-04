@@ -8,6 +8,7 @@ import * as race from './app/race.js';
 import { siteHeader, siteFooter } from './app/home.js';
 import { initAudio } from './audio.js';
 import { applySound } from './app/mixer.js';
+import { bgm } from './bgm.js';
 import { onRtc, onVoice, syncVoice } from './app/voice.js';
 
 const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
@@ -72,7 +73,7 @@ const on = net.on = {
     if (!d.inRoom) route(true);
   },
   error(d) { toast(d.msg, 3200); },
-  room(d) { S.room = d.room; S.queue = null; url(d.room.code); if (LIVE.includes(d.room.state)) S.resultOpen = false; else if (LOBBY.includes(d.room.state) && race.active() && !$('game').classList.contains('replay')) race.stop(); syncVoice(); race.crew(); route(); },
+  room(d) { S.room = d.room; S.queue = null; url(d.room.code); if (['FINISHED', 'RESULT'].includes(d.room.state)) bgm.stop(); if (LIVE.includes(d.room.state)) S.resultOpen = false; else if (LOBBY.includes(d.room.state) && race.active() && !$('game').classList.contains('replay')) race.stop(); syncVoice(); race.crew(); route(); },
   left(d) { S.room = null; syncVoice(); url(); race.stop(); if (!S.resultOpen) S.screen = 'home'; if (d.notice) toast(d.notice, 3500); route(true); },
   queue(d) { if (d.state === 'waiting') { S.queue = d; S.resultOpen = false; } else { S.queue = null; if (d.state === 'idle') S.screen = 'home'; if (d.reason) toast(d.reason, 4000); } if (d.state !== 'matched') route(true); },
   load, start(d) { S.resultOpen = false; race.start(d); route(); }, resume(d) { race.start(d, true); route(); },

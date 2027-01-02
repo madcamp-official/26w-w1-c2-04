@@ -1,7 +1,7 @@
 // 메인 화면, 방 만들기, 방 찾기, 매칭 대기, 게임 방법, 설정, 계정
 import { logo, S, el, avatar, person, MAPS, GAME_MODES, modeOf, modeName, modePicker, pick, roleInfo, ROLES, mapName, level, toast, settings, saveSettings, txt } from './ui.js';
 import { api, send, reconnect } from './net.js';
-import { mixer } from './mixer.js';
+import { mixer, applyBgm } from './mixer.js';
 import { raceHome } from './home.js';
 import { icon } from './icons.js';
 
@@ -85,7 +85,7 @@ export const screens = {
   },
   settings() {
     return el('main', { className: 'page' }, head('Settings', '설정'),
-      el('section', {}, el('h2', { textContent: '소리' }), mixer(), el('p', { className: 'note', textContent: '경기 중에도 위쪽 소리 단추로 바꿀 수 있어요.' })),
+      el('section', {}, el('h2', { textContent: '소리' }), mixer(), el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: settings.bgmMuted, 'aria-label': '배경음악 음소거', onchange: e => { settings.bgmMuted = e.target.checked; applyBgm(); saveSettings(); } }), ' 배경음악 끄기'), el('p', { className: 'note', textContent: '경기 중에도 위쪽 소리 단추로 바꿀 수 있어요.' })),
       el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['medium', '중간'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
       el('section', {}, el('h2', { textContent: '주행 연출' }), radios('camera', [['on', '켜기'], ['off', '끄기']], settings.motion ? 'on' : 'off', v => { settings.motion = v === 'on'; saveSettings(); }), el('p', { className: 'note', textContent: '출발 전 연출, 시야각 변화, 충돌 때 화면 흔들림이에요. 어지러우면 꺼 주세요.' })),
       el('section', {}, el('h2', { textContent: '시네마틱 배경 모션' }), radios('menu3d', [['on', '켜기'], ['off', '끄기']], settings.menu3d ? 'on' : 'off', v => { settings.menu3d = v === 'on'; saveSettings(); })));

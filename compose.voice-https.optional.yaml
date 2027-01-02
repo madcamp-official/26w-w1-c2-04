@@ -1,0 +1,19 @@
+# Not needed for the current deployment: HTTPS already exists.
+# Only an alternative for a future approved internal-CA deployment.
+services:
+  voice-https:
+    image: caddy:2
+    environment:
+      VOICE_HOST: ${VOICE_HOST:?Set the VPN-reachable VM hostname or IP}
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      - ./deploy/voice/Caddyfile:/etc/caddy/Caddyfile:ro
+      - voice_caddy_data:/data
+      - voice_caddy_config:/config
+    depends_on: ["app"]
+    restart: unless-stopped
+volumes:
+  voice_caddy_data:
+  voice_caddy_config:

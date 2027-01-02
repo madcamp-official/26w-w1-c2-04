@@ -6,3 +6,4 @@ data
 backups
 *.log
 test
+deploy/voice/certs

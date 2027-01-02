@@ -5,6 +5,7 @@ import { createScene } from '../scene.js';
 import { createBooth } from '../booth.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 import { ambience, engine, fx, hush, rolling } from '../audio.js';
+import { bgm } from '../bgm.js';
 import { mixer } from './mixer.js';
 import * as effects from './effects.js';
 import { blockersOf } from '/shared/missions.js';
@@ -40,13 +41,14 @@ function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('
 export const trackVersion = mapId => getTrack(mapId).version;
 /** 장면의 텍스처와 모델이 준비될 때까지 */
 export const ready = () => (scene ?? booth)?.ready ?? Promise.resolve();
-export function stop() { playing = false; replay = null; hush(); releaseAll(); clear(); effects.clear(); curtain(false); snaps = []; info = null; mine = []; }
+export function stop() { bgm.stop(); playing = false; replay = null; hush(); releaseAll(); clear(); effects.clear(); curtain(false); snaps = []; info = null; mine = []; }
 export const active = () => playing;
 
 // ---------- 시작 / 재개 ----------
 export function start(d, resumed = false) {
   const changed = d.roles.join() !== mine.join(), fresh = !info || info.matchId !== d.matchId;
   info = d; mine = d.roles; replay = null;
+  if (['FINISHED', 'RESULT'].includes(S.room?.state)) bgm.stop(); else bgm.start(d.mapId, d.matchId);
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
   const car = d.cars?.[d.team] ?? null;
   if (track?.id !== d.mapId || want !== now || (car && car !== ride) || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions, car, d.items);
@@ -129,6 +131,7 @@ $('arcBg').setAttribute('d', arcPath(-MAXDEG, MAXDEG, 110)); $('arcEnds').setAtt
 let needleK = 0;
 
 function hud(d) {
+  if (d.phase === 'finished' || d.forfeit) bgm.stop();
   if (d.phase === 'countdown') { const n = Math.ceil(d.cd); if (n !== shown && n > 0) { shown = n; txt($('big'), n); fx('count'); } }
   engine(d.rpm, d.phase !== 'finished', drives() ? d.thr : undefined, d.boost);
   const left = d.limit - d.clock, low = info.mode === 'versus' && left < 60;

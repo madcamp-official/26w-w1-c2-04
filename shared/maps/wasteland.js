@@ -1,0 +1,61 @@
+export default {
+  mapId: 'wasteland', version: 1, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 30초 ~ 4분', medals: [170, 225, 300],
+  description: '문명이 끝난 붉은 협곡. 끊긴 폐도로와 모래밭을 지나 바위산 너머 전초기지까지 달립니다.',
+  features: ['협곡 점프 지름길', '모래밭 미끄러짐', '폐허 골목'],
+  vehicleType: 'buggy', vehicleColor: '#c8551f',
+  spawnPosition: { p: 0.35, d: 0 }, finish: 38.3,
+  roadSegments: [{
+    id: 'main', half: 6.5, wall: 11, smooth: 4, surface: 'broken', edge: 'rock',
+    points: [
+      [0, -60, 0], [0, 60, 0], [10, 180, 2], [60, 290, 6], [160, 350, 10], [270, 330, 14], [330, 240, 12], [310, 130, 8], [360, 40, 6], [460, 0, 6],
+      [560, 50, 10], [600, 160, 18], [560, 270, 25], [570, 380, 30], [650, 450, 30], [720, 540, 24], [690, 650, 18], [590, 705, 15], [480, 690, 13], [430, 610, 11],
+      [450, 520, 9], [400, 450, 8], [300, 440, 8], [225, 500, 10], [220, 590, 12], [290, 650, 15], [300, 740, 17], [220, 805, 16], [100, 795, 12], [20, 720, 8],
+      [10, 610, 6], [60, 520, 4], [40, 420, 2], [-60, 380, 1], [-170, 420, 2], [-260, 350, 4], [-270, 230, 4], [-190, 150, 2], [-180, 40, 0], [-180, -60, 0],
+    ],
+    zones: [
+      { from: 2.2, to: 3.6, surface: 'sand' }, { from: 5.6, to: 9.5, surface: 'dirt' }, { from: 14.5, to: 16.5, surface: 'sand' },
+      { from: 18.5, to: 22, surface: 'dirt' }, { from: 25.5, to: 27.5, surface: 'dirt' }, { from: 28.6, to: 30.4, surface: 'sand' }, { from: 33.5, to: 35.8, surface: 'sand' },
+    ],
+    edges: [{ from: 0, to: 2, edge: 'scrap' }, { from: 30.5, to: 33, edge: 'scrap' }, { from: 36.8, to: 39, edge: 'scrap' }],
+    ramps: [{ at: 8.6, h: 1.5, len: 18 }, { at: 24.6, h: 1.2, len: 16 }, { at: 37.5, h: 1.6, len: 18 }],
+  }],
+  shortcuts: [
+    { id: 'canyon', name: '붉은 협곡 점프', half: 4.5, wall: 7, surface: 'dirt', edge: 'rock',
+      points: [[570, 380, 30], [577, 455, 30], [566, 540, 24], [535, 630, 15], [480, 690, 13]], ramps: [{ at: 1.35, h: 1.8, len: 20, gap: 12 }] },
+    { id: 'ruins', name: '폐허 골목', half: 3.4, wall: 5, surface: 'sand', edge: 'ruin',
+      points: [[300, 440, 8], [225, 440, 8], [160, 500, 9], [130, 600, 10], [112, 700, 11], [60, 762, 10]], zones: [{ from: 1.5, to: 4, surface: 'broken' }] },
+  ],
+  checkpoints: [{ p: 6, name: '붉은 고개' }, { p: 12.5, name: '협곡 입구' }, { p: 19, name: '고철 하치장' }, { p: 25.4, name: '무너진 도시' }, { p: 31.3, name: '모래 바다' }, { p: 36.5, name: '마지막 전초' }],
+  blockers: [
+    { type: 'horn', p: 4.6, skin: 'lizards', title: '사막 도마뱀 떼가 길에 누웠다' },
+    { type: 'arrows', p: 10.8, skin: 'scrap', title: '고철 더미가 무너졌다' },
+    { type: 'memory', p: 20.6, skin: 'laser', title: '버려진 경비 레이저가 살아 있다' },
+    { type: 'timing', p: 31.9, skin: 'gate', title: '약탈자 검문소 차단기' },
+    { type: 'code', p: 35.6, skin: 'door', title: '전초기지 철문이 잠겨 있다' },
+  ],
+  obstacles: [
+    ['wreck', 1.6, 3], ['barrel', 2.5, -2], ['barrel', 2.55, -3.6], ['rock', 3.5, 3], ['barricade', 6.6, -3.2], ['wreck', 7.4, 3], ['barrel', 9.6, 0],
+    ['rock', 11.7, -3], ['wreck', 14.4, 3], ['barrel', 15.6, -2.6], ['rock', 16.6, 2.6], ['barricade', 18.4, 3.3], ['barrel', 21.8, -2], ['wreck', 23.5, 3.2],
+    ['rock', 26.6, -3.2], ['barrel', 28.4, 1.5], ['rock', 29.6, 3], ['barricade', 32.8, -3.4], ['rock', 34.3, 2.8], ['barrel', 36.8, -2],
+    ['barrel', 2.7, 2, 'canyon'], ['barrel', 2.3, -1.9, 'ruins'], ['barrel', 3.4, 1.9, 'ruins'],
+  ],
+  decorativeObjects: {
+    scatter: [
+      { type: 'mesa', count: 46, min: 45, max: 240, scale: [0.8, 2.2] }, { type: 'redrock', count: 260, min: 3, max: 110, scale: [0.6, 2] },
+      { type: 'cactus', count: 130, min: 4, max: 90, scale: [0.7, 1.3] }, { type: 'deadtree', count: 90, min: 4, max: 80, scale: [0.8, 1.4] },
+      { type: 'ruin', count: 46, min: 8, max: 70, scale: [0.8, 1.3] }, { type: 'pylon', count: 26, min: 14, max: 90, scale: [0.9, 1.3] },
+      { type: 'wreckage', count: 60, min: 4, max: 50, scale: [0.9, 1.1] }, { type: 'ruin', count: 26, min: 2, max: 26, scale: [0.9, 1.4], area: [150, 590, 110] },
+    ],
+    roads: [[4, [-60, 180, 10, 180, 120, 170]], [4, [310, 130, 200, 90, 120, 60]], [4, [450, 520, 560, 560, 640, 590]]],
+    signs: [[1.3, '전초기지 04'], [12.9, '← 협곡 점프'], [21.7, '← 폐허 골목'], [30.6, '물 없음 40km']],
+  },
+  terrain: {
+    base: 4, ground: '#c98046', corridor: '#d3955a', noise: 7, noiseScale: 75, dunes: true,
+    hills: [[470, 250, 110, 34], [640, 300, 90, 30], [130, 180, 70, 16], [380, 740, 110, 26], [-60, 620, 130, 24], [200, 200, 90, 18]], water: [],
+  },
+  physicsConfig: { grip: 13.5, offroadGrip: 7.5, offroadDrag: 0.3, accel: 1.1, brake: 13, topSpeed: 0.95, steer: 1, bite: 9, impact: 0.9, slope: 0.55 },
+  weatherConfig: { type: 'dust', fog: '#e8a765', near: 90, far: 480, particles: { type: 'dust', count: 420 }, gust: { period: 26, length: 7, near: 30, far: 190 } },
+  lightingConfig: { sky: '#e98f4a', horizon: '#f7d193', hemiSky: '#ffe2b0', hemiGround: '#a8552c', hemi: 1.7, sun: '#ffd08a', sunPower: 3.2, sunDir: [70, 48, 30] },
+  palette: { road: '#6d5a4e', line: '#d9b98a', kerb: ['#b5452a', '#e2b36f'], accent: '#a63d1f', rock: '#b5532f', hill: ['#b5532f', '#9c4427'] },
+  minimapData: { padding: 0.07, road: '#f5e8cd', shortcut: '#f36c32' },
+};

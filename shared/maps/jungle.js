@@ -1,0 +1,63 @@
+export default {
+  mapId: 'jungle', version: 1, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 30초 ~ 4분', medals: [175, 235, 320],
+  description: '좁은 흙길과 진흙, 나무다리가 이어지는 밀림. 폭포 옆 벼랑길을 지나 강 하류로 빠져나옵니다.',
+  features: ['진흙 구간', '폭포 벼랑길', '거목 사이 숨은 길'],
+  vehicleType: 'jeep', vehicleColor: '#4d6b2f',
+  spawnPosition: { p: 0.35, d: 0 }, finish: 37.3,
+  roadSegments: [{
+    id: 'main', half: 5.2, wall: 8, smooth: 3, surface: 'dirt', edge: 'bush',
+    points: [
+      [0, -60, 4], [0, 50, 4], [30, 140, 6], [110, 190, 10], [200, 160, 14], [250, 80, 12], [330, 50, 8], [410, 100, 8], [422, 200, 12], [412, 272, 16],
+      [370, 305, 18], [328, 272, 18], [310, 215, 18], [230, 245, 16], [215, 340, 11], [290, 395, 7], [395, 392, 5], [490, 420, 5], [545, 510, 9], [500, 605, 15],
+      [395, 610, 20], [320, 545, 24], [230, 505, 22], [130, 535, 16], [70, 615, 12], [-30, 625, 10], [-95, 545, 12], [-65, 465, 16], [-12, 410, 18], [-45, 335, 16],
+      [-130, 325, 12], [-200, 390, 8], [-290, 370, 6], [-312, 270, 6], [-240, 200, 6], [-150, 180, 5], [-130, 90, 4], [-130, -20, 4], [-130, -80, 4],
+    ],
+    zones: [
+      { from: 1.6, to: 2.5, surface: 'mud' }, { from: 5.4, to: 6.4, surface: 'mud' }, { from: 13.5, to: 14.6, surface: 'mud' }, { from: 16.2, to: 17, surface: 'wood' },
+      { from: 18.2, to: 19, surface: 'mud' }, { from: 24.4, to: 25.4, surface: 'mud' }, { from: 30.5, to: 31.4, surface: 'mud' }, { from: 32.1, to: 32.7, surface: 'wood' }, { from: 34.4, to: 35.2, surface: 'mud' },
+    ],
+    structures: [{ from: 16.2, to: 17, type: 'bridge' }, { from: 32.1, to: 32.7, type: 'bridge' }],
+    edges: [{ from: 16.1, to: 17.1, edge: 'log' }, { from: 32, to: 32.8, edge: 'log' }, { from: 19.6, to: 22.4, edge: 'mossrock' }, { from: 8, to: 12, edge: 'mossrock' }],
+    ramps: [{ at: 7.3, h: 1.2, len: 16 }, { at: 23.4, h: 1.2, len: 16 }],
+  }],
+  shortcuts: [
+    { id: 'falls', name: '폭포 밑 물길', half: 3.8, wall: 5.6, surface: 'mud', edge: 'mossrock',
+      points: [[375, 396, 5], [405, 445, 5], [418, 510, 8], [408, 565, 14], [380, 604, 20]], zones: [{ from: 0.8, to: 1.9, surface: 'water' }] },
+    { id: 'hollow', name: '거목 사이 숨은 길', half: 3.4, wall: 5, surface: 'dirt', edge: 'root',
+      points: [[70, 615, 12], [62, 545, 14], [25, 480, 17], [-5, 430, 18], [-22, 385, 18]], ramps: [{ at: 1.5, h: 1, len: 12 }] },
+  ],
+  checkpoints: [{ p: 4.6, name: '첫 언덕' }, { p: 9, name: '이끼 절벽' }, { p: 14.8, name: '강가' }, { p: 18.6, name: '나무다리 건너' }, { p: 22.3, name: '폭포 위' }, { p: 26, name: '거목 숲' }, { p: 31.5, name: '하류' }, { p: 35.5, name: '정글 출구' }],
+  blockers: [
+    { type: 'arrows', p: 3.4, skin: 'logs', title: '통나무가 쏟아졌다' },
+    { type: 'horn', p: 12.5, skin: 'monkeys', title: '원숭이 떼가 길을 차지했다' },
+    { type: 'memory', p: 22.8, skin: 'laser', title: '고대 유적의 빛 장벽' },
+    { type: 'code', p: 30.3, skin: 'door', title: '탐사대 철문이 잠겨 있다' },
+    { type: 'timing', p: 33.6, skin: 'gate', title: '강변 초소 차단기' },
+  ],
+  obstacles: [
+    ['log', 1.4, -3], ['rock', 2.3, 2.8], ['rock', 4.3, -2.8], ['log', 6.7, 3], ['rock', 8.4, -3], ['rock', 9.6, 3], ['log', 11.4, -3], ['rock', 14.2, 2.6], ['crate', 15.4, -2.6],
+    ['log', 18.1, -3], ['rock', 19.4, 2.8], ['rock', 20.6, -3], ['rock', 21.6, 3], ['log', 24, 3], ['crate', 25.6, -2], ['rock', 27, 2.8], ['rock', 29, -2.8], ['log', 31.4, 3], ['rock', 34.2, -2.8], ['crate', 36, 2.4],
+    ['rock', 2.5, 2.2, 'falls'], ['crate', 2.4, -1.8, 'hollow'],
+  ],
+  decorativeObjects: {
+    scatter: [
+      { type: 'giant', count: 170, min: 6, max: 110, scale: [0.8, 1.5] }, { type: 'palm', count: 330, min: 3, max: 90, scale: [0.8, 1.4] },
+      { type: 'fern', count: 620, min: 1.5, max: 45, scale: [0.7, 1.7] }, { type: 'moss', count: 190, min: 3, max: 80, scale: [0.6, 2.2] },
+      { type: 'giant', count: 26, min: 2, max: 18, scale: [1.1, 1.6], area: [30, 510, 80] }, { type: 'hut', count: 7, min: 10, max: 30, scale: [1, 1.1], area: [-60, 20, 130] },
+    ],
+    roads: [[3, [30, 140, -60, 200, -150, 180]], [3, [410, 100, 480, 60, 540, 80]]],
+    placed: [['waterfall', 352, 520, 130, 1]],
+    signs: [[1.3, '탐사 기지'], [15.2, '← 폭포 물길'], [19.7, '낭떠러지'], [23.7, '← 거목 숲'], [31.9, '다리 1대씩']],
+  },
+  terrain: {
+    base: 4, ground: '#3f6b35', corridor: '#4b7a3b', noise: 6, noiseScale: 55,
+    hills: [[330, 470, 60, 22], [120, 340, 90, 20], [-180, 520, 110, 26], [480, 280, 90, 22], [110, 40, 80, 12], [-230, 90, 80, 14]],
+    water: [{ type: 'river', width: 30, y: 1.5, color: '#2f9c95', points: [[362, 512], [395, 470], [432, 430], [442, 400], [455, 330], [520, 250], [640, 220]] },
+      { type: 'river', width: 26, y: 1.5, color: '#2f9c95', points: [[-420, 360], [-350, 340], [-304, 322], [-250, 300], [-200, 280], [-130, 255]] }],
+  },
+  physicsConfig: { grip: 13, offroadGrip: 7.5, offroadDrag: 0.32, accel: 1.15, brake: 13.5, topSpeed: 0.9, steer: 1.05, bite: 9, impact: 0.85, slope: 0.5 },
+  weatherConfig: { type: 'mist', fog: '#9cc7a6', near: 55, far: 330, particles: { type: 'leaf', count: 260 } },
+  lightingConfig: { sky: '#8fc8ae', horizon: '#d6ecc9', hemiSky: '#e4ffd9', hemiGround: '#2f4f2a', hemi: 1.9, sun: '#fff0b8', sunPower: 2.4, sunDir: [35, 80, 25] },
+  palette: { road: '#8a6a45', line: '#c9a874', kerb: ['#6b4a2c', '#a98656'], accent: '#0f5c4a', rock: '#5f7358', hill: ['#3f7d55', '#2f6a4c'] },
+  minimapData: { padding: 0.07, road: '#f5e8cd', shortcut: '#f36c32' },
+};

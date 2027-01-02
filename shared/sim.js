@@ -1,0 +1,326 @@
+import { wrap, SURFACES } from './track.js';
+
+export const GEARS = {
+  '-1': { max: 8, acc: 5 },
+  1: { max: 11, acc: 7 }, 2: { max: 19, acc: 5.4 }, 3: { max: 28, acc: 4.2 },
+  4: { max: 38, acc: 3.3 }, 5: { max: 50, acc: 2.6 },
+};
+const TRIGGER = 200;       // 장애물 몇 m 앞에서 미션이 시작되는가
+const HORN_GOAL = 14, TIMING_GOAL = 3, ZONE = 0.2, LOCK = 0.7;
+const RESET_PENALTY = 3;
+const GRAVITY = 10;        // 점프가 시원하도록 체공 시간을 넉넉히 둔 값
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const toward = (v, t, m) => v + clamp(t - v, -m, m);
+
+// 회전수 비율에 따른 출력. 고단 저회전이면 힘이 없고, 레드존이면 더 나가지 않는다.
+function power(r, gear) {
+  if (r >= 1) return 0;
+  if (r > 0.92) return (1 - r) / 0.08;
+  return Math.abs(gear) === 1 ? 1 : clamp(0.1 + r * 1.7, 0.1, 1);
+}
+
+export class Game {
+  constructor(track, rng = Math.random) {
+    this.track = track;
+    this.rng = rng;
+    const { path, s, d } = track.spawn, p = track.at(path, s, d);
+    Object.assign(this, {
+      x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
+      path, s, d, prog: s, spot: p, cp: 0, lastRoadY: p.y,
+      input: { steer: 0, thr: 0, brk: 0 }, steer: 0, thr: 0, brk: 0,
+      gear: 0, rpm: 0.15, shiftT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
+      phase: 'countdown', cd: 3, time: 0,
+      solved: track.blockers.map(() => false), hit: track.obstacles.map(() => false),
+      mission: null, events: [], trace: [], traceT: 0, splits: [],
+      stats: { crash: 0, grind: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
+    });
+  }
+
+  emit(e) { this.events.push(e); }
+  int(n) { return Math.floor(this.rng() * n); }
+
+  shift(dir) {
+    if (this.phase === 'finished' || (dir !== 1 && dir !== -1)) return;
+    const g = clamp(this.gear + dir, -1, 5);
+    if (g === this.gear) return;
+    if ((g === -1 && this.v > 3) || (this.gear === -1 && this.v < -3)) return this.emit('deny');
+    // 악셀을 밟은 채 변속하면 기어가 갈린다: 페달 담당과 호흡이 필요한 지점
+    const grind = this.thr > 0.35 && Math.abs(this.v) > 3;
+    this.gear = g;
+    this.shiftT = grind ? 1.0 : 0.22;
+    if (grind) this.stats.grind++;
+    this.emit(grind ? 'grind' : 'shift');
+  }
+
+  reset() {
+    if (this.phase !== 'race' || this.resetT > 0) return;
+    if (this.spot.gap) return this.respawn('reset');
+    this.place(this.path, this.s, 'reset');
+  }
+
+  /** 마지막으로 통과한 체크포인트로 되돌린다 (낙하, 코스 이탈) */
+  respawn(event = 'respawn') {
+    const s = this.cp > 0 ? this.track.checkpoints[this.cp - 1].s : this.track.spawn.s;
+    this.place(0, s, event);
+  }
+
+  place(path, s, event) {
+    const p = this.track.at(path, s);
+    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false });
+    this.prog = this.track.progOf(path, s);
+    this.hold = RESET_PENALTY;   // 시간을 더하는 대신 실제로 멈춰 세운다. 기록과 결승 통과 순서가 어긋나지 않는다
+    this.stats[event]++;
+    this.emit(event);
+  }
+
+  step(dt) {
+    if (this.phase === 'finished') return;
+    if (this.phase === 'countdown') {
+      this.cd -= dt;
+      this.thr = toward(this.thr, this.input.thr, dt * 5);
+      this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3);
+      if (this.cd > 0) return;
+      this.phase = 'race';
+      this.emit('go');
+    }
+    this.time += dt;
+    this.steer = toward(this.steer, this.input.steer, dt * 8 * this.track.physics.steer);
+    this.thr = toward(this.thr, this.input.thr, dt * 5);
+    this.brk = toward(this.brk, this.input.brk, dt * 7);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold']) this[k] = Math.max(0, this[k] - dt);
+
+    if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else this.drive(dt);
+    this.collide();
+    this.checkpoint();
+    this.stepMission(dt);
+
+    this.traceT -= dt;
+    if (this.traceT <= 0) {
+      this.traceT += 0.1;
+      this.trace.push([+this.x.toFixed(2), +this.z.toFixed(2), +this.h.toFixed(3), +this.y.toFixed(2)]);
+    }
+    if (this.cp === this.track.checkpoints.length && this.prog >= this.track.finish) { this.phase = 'finished'; this.mission = null; this.emit('finish'); }
+  }
+
+  drive(dt) {
+    const phy = this.track.physics, P = this.track.paths[this.path];
+    const off = !this.air && Math.abs(this.d) > P.half + 0.5;
+    if (off) this.stats.off += dt;
+    if (off && !this.offRoad) this.stats.offCount++;
+    if (!this.air) this.offRoad = off;
+    const sf = SURFACES[this.spot.surface];
+    let a = 0, rpm = 0.15 + 0.85 * this.thr;
+    if (this.gear !== 0) {
+      const g = GEARS[this.gear], dir = Math.sign(this.gear), max = g.max * phy.topSpeed, r = this.v * dir / max;
+      rpm = clamp(r, 0.15, 1.12);
+      if (this.shiftT <= 0 && !this.air) {
+        if (r >= 1) a -= dir * Math.min(9, (r - 1) * max * 2);
+        else a += dir * this.thr * g.acc * phy.accel * sf.acc * power(Math.max(0, r), this.gear);
+        if (this.thr < 0.05 && r > 0) a -= dir * 0.8;
+      }
+    }
+    this.rpm = toward(this.rpm, rpm, dt * 4);
+    if (!this.air) {
+      const slope = 9.8 * phy.slope * this.spot.grade * Math.cos(this.h - this.spot.h);
+      // 멈춘 차가 저절로 굴러가지 않을 만큼은 바퀴가 잡아 준다
+      if (Math.abs(this.v) > 0.3 || this.thr > 0) a -= slope;
+      this.v += a * dt;
+      const av = Math.abs(this.v);
+      const resist = (0.35 + 0.0009 * av * av + phy.brake * Math.sqrt(sf.g) * this.brk + (off ? phy.offroadDrag : sf.drag) * av) * dt;
+      this.v -= Math.sign(this.v) * Math.min(av, resist);
+    }
+    const grip = this.oilT > 0 ? 3 : off ? Math.min(phy.offroadGrip, phy.grip * sf.g) : phy.grip * sf.g;
+    const speed = Math.abs(this.v);
+    const yaw = (speed < 0.01 ? 0 : Math.min(speed * 0.23, grip / speed)) * (this.air ? 0.2 : 1);
+    const turn = this.steer * Math.sign(this.v) * yaw * dt;
+    this.h = wrap(this.h - turn);
+    if (phy.bite) {
+      // 차체는 돌았지만 속도 벡터는 그대로다. 옆 방향 성분은 노면이 잡아 줄 때까지 남는다
+      const c = Math.cos(turn), s = Math.sin(turn), v = this.v;
+      this.v = v * c + this.lat * s;
+      this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1) * dt));
+    }
+    const sh = Math.sin(this.h), ch = Math.cos(this.h);
+    this.x += (sh * this.v - ch * this.lat) * dt;
+    this.z += (ch * this.v + sh * this.lat) * dt;
+    this.stats.dist += speed * dt;
+    this.stats.top = Math.max(this.stats.top, speed);
+    this.locate();
+    this.vertical(dt);
+  }
+
+  vertical(dt) {
+    const g = this.spot, road = (g.y - this.y) / dt;
+    if (!this.air) {
+      // 도로가 차보다 빠르게 꺼지면 뜬다 (점프대 끝, 끊긴 길)
+      if (g.gap || (road < this.vy - GRAVITY * dt - 2.5 && Math.abs(this.v) > 7)) { this.air = true; this.emit('jump'); }
+      else { this.vy = clamp(road, -12, 12); this.y = g.y; this.lastRoadY = g.y; return; }
+    }
+    this.vy -= GRAVITY * dt;
+    this.y += this.vy * dt;
+    if (!g.gap && this.y <= g.y) {
+      if (this.y < g.y - 2.2) { this.stats.crash++; this.emit('crash'); return this.respawn(); }
+      if (this.vy < -4) this.emit('land');
+      Object.assign(this, { air: false, y: g.y, vy: 0, lastRoadY: g.y });
+    } else if (this.y < this.lastRoadY - 12) this.respawn();
+  }
+
+  /** 현재 경로에 투영하고, 갈림길 근처에서는 더 가까운 경로로 갈아탄다 */
+  locate() {
+    const t = this.track, M = 1;
+    let p = t.project(this.path, this.x, this.z, this.s), pi = this.path;
+    const P = t.paths[pi];
+    if (pi === 0) {
+      for (const S of t.paths.slice(1)) for (const [fork, base] of [[S.from, 0], [S.to, S.length]]) {
+        if (Math.abs(p.s - fork) > 70) continue;
+        const q = t.project(S.index, this.x, this.z, clamp(base + p.s - fork, 0, S.length), 20);
+        if (q.s > 1 && q.s < S.length - 1 && Math.abs(q.d) < Math.abs(p.d) - M) { p = q; pi = S.index; this.entered = base === 0; }
+      }
+    } else {
+      const end = p.s > P.length / 2, fork = end ? P.to : P.from, left = end ? P.length - p.s : p.s;
+      if (left < 70) {
+        const q = t.project(0, this.x, this.z, fork + (end ? -left : left), 25);
+        if (left < 1.5 || Math.abs(q.d) < Math.abs(p.d) - M) {
+          if (end && this.entered) { this.stats.shortcuts++; this.emit('shortcut'); }
+          p = q; pi = 0; this.entered = false;
+        }
+      }
+    }
+    this.path = pi; this.s = p.s; this.d = p.d;
+    this.prog = t.progOf(pi, p.s);
+    this.spot = t.at(pi, p.s);
+    return p;
+  }
+
+  /** 순서대로만 통과된다. 진행 거리는 연속으로만 변하므로 건너뛰면 다음 번호가 열리지 않는다 */
+  checkpoint() {
+    const c = this.track.checkpoints[this.cp];
+    if (!c || this.prog < c.s || this.prog > c.s + 60) return;
+    this.cp++;
+    this.splits.push(+this.time.toFixed(2));
+    this.emit('checkpoint');
+  }
+
+  collide() {
+    const t = this.track, P = t.paths[this.path], phy = t.physics, p = this.spot, lim = P.wall - 1.2;
+    if (Math.abs(this.d) > lim && !t.covering(this.x, this.z, this.y, 1.2, (pi, i) => pi === this.path && Math.abs(i * P.ds - this.s) < 40)) {
+      const over = this.d - Math.sign(this.d) * lim;
+      if (Math.abs(over) > 12) return this.respawn();
+      this.x += Math.cos(p.h) * over; this.z -= Math.sin(p.h) * over;
+      // 도로 방향으로 차체를 눕히고, 벽에 부딪힌 성분만큼 속도를 잃는다
+      const fwd = Math.cos(this.h - p.h) >= 0 ? p.h : p.h + Math.PI;
+      const diff = wrap(fwd - this.h), impact = Math.max(Math.abs(Math.sin(diff) * this.v), Math.abs(this.lat));
+      if (impact > 3) { this.stats.crash++; this.emit('wall'); this.v *= 1 - 0.45 * phy.impact; }
+      this.h = wrap(this.h + diff * 0.12);
+      this.lat = 0;
+      this.locate();
+    }
+    const i = this.solved.indexOf(false);
+    if (i >= 0 && this.path === 0) {
+      const over = this.prog - (t.blockers[i].s - 4);
+      if (over > 0) {
+        this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
+        const into = this.v * Math.cos(this.h - p.h);
+        if (into > 3) { this.stats.crash++; this.emit('crash'); }
+        if (into > 0) this.v *= -0.25;
+        this.lat = 0;
+        this.locate();
+      }
+    }
+    if (this.air) return;
+    t.obstacles.forEach((o, j) => {
+      if (this.hit[j] || o.path !== this.path || Math.abs(o.s - this.s) > o.l + 2 || Math.abs(o.d - this.d) > o.w + 0.9) return;
+      this.hit[j] = true;
+      if (o.fx === 'oil') { this.oilT = 1.3; this.emit('oil'); return; }
+      this.v *= 1 - (1 - o.keep) * phy.impact;
+      if (o.fx === 'crash') this.stats.crash++;
+      this.emit(o.fx);
+    });
+  }
+
+  // ---- 시야 담당 미션 ----
+  stepMission(dt) {
+    const i = this.solved.indexOf(false);
+    if (!this.mission && i >= 0 && this.track.blockers[i].s - this.prog < TRIGGER) {
+      const m = { i, type: this.track.blockers[i].type, lock: 0, n: 0 };
+      if (m.type === 'arrows') m.seq = Array.from({ length: 7 }, () => 'LURD'[this.int(4)]);
+      if (m.type === 'timing') m.zone = this.zone();
+      if (m.type === 'memory') { m.seq = Array.from({ length: 4 }, () => this.int(4)); m.show = 0; }
+      if (m.type === 'code') m.seq = Array.from({ length: 4 }, () => this.int(10));
+      this.mission = m;
+      this.emit('mission');
+    }
+    const m = this.mission;
+    if (!m) return;
+    m.lock = Math.max(0, m.lock - dt);
+    if (m.type === 'horn') m.n = Math.max(0, m.n - dt * 1.5);
+    if (m.type === 'memory' && m.show !== null && m.lock <= 0) {
+      m.show += dt;
+      if (m.show > m.seq.length * 0.65 + 0.3) m.show = null;
+    }
+  }
+
+  zone() { return 0.15 + this.rng() * 0.7; }
+
+  missionInput(val) {
+    const m = this.mission;
+    if (!m || m.lock > 0 || this.phase !== 'race') return;
+    let ok = false, goal = m.seq?.length;
+    if (m.type === 'horn') { m.n += 1; goal = HORN_GOAL; this.emit('horn'); if (m.n >= goal) this.solve(); return; }
+    if (m.type === 'timing') {
+      if (typeof val !== 'number') return;
+      ok = Math.abs(val - m.zone) <= ZONE / 2; goal = TIMING_GOAL;
+    } else {
+      if (m.show != null) return;
+      ok = val === m.seq[m.n];
+    }
+    if (ok) {
+      m.n++;
+      if (m.n >= goal) return this.solve();
+      if (m.type === 'timing') m.zone = this.zone();
+      this.emit('tick');
+    } else {
+      this.stats.miss++;
+      m.lock = LOCK;
+      if (m.type !== 'timing') m.n = 0;
+      if (m.type === 'memory') m.show = 0;
+      this.emit('miss');
+    }
+  }
+
+  solve() { this.solved[this.mission.i] = true; this.mission = null; this.emit('solve'); }
+
+  get ratio() { const a = this.track.spawn.s; return clamp((this.prog - a) / (this.track.finish - a), 0, 1); }
+  get wrongWay() { return this.v > 2 && Math.cos(this.h - this.spot.h) < -0.3; }
+
+  /** 역할별로 보이는 정보만 담은 스냅샷. 도로 정보는 시야 담당에게만 간다. */
+  view(roles) {
+    const nav = roles.includes('nav'), steer = roles.includes('steer'), pedal = roles.includes('pedal');
+    const r = (v, n = 3) => +v.toFixed(n);
+    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), shifting: this.shiftT > 0.25, hold: r(this.hold, 1), cp: this.cp, ratio: r(this.ratio) };
+    const m = this.mission;
+    if (nav) {
+      Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
+      if (m) {
+        o.m = { i: m.i, type: m.type, lock: m.lock > 0, n: m.n, dist: Math.max(0, Math.round(this.track.blockers[m.i].s - 4 - this.prog)) };
+        if (m.type === 'arrows') o.m.seq = m.seq;
+        if (m.type === 'horn') o.m.goal = HORN_GOAL;
+        if (m.type === 'timing') Object.assign(o.m, { zone: r(m.zone), width: ZONE, goal: TIMING_GOAL });
+        if (m.type === 'code') o.m.goal = 4;
+        if (m.type === 'memory') {
+          const k = m.show === null ? -1 : Math.floor(m.show / 0.65);
+          Object.assign(o.m, { goal: m.seq.length, showing: m.show !== null, lit: m.show !== null && m.lock <= 0 && k < m.seq.length && m.show % 0.65 < 0.48 ? m.seq[k] : -1 });
+        }
+      }
+    }
+    if (steer) {
+      const half = this.track.paths[this.path].half; o.offL = this.d < -half; o.offR = this.d > half; o.oil = this.oilT > 0;
+      if (m?.type === 'code') o.codeA = m.seq.slice(0, 2).join('');
+    }
+    if (pedal) {
+      Object.assign(o, { kmh: Math.round(Math.abs(this.v) * 3.6), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
+      if (m?.type === 'code') o.codeB = m.seq.slice(2).join('');
+    }
+    return o;
+  }
+}

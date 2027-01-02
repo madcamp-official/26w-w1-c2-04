@@ -6,15 +6,9 @@ import { lobby, loading } from './app/lobby.js';
 import { result, pages } from './app/records.js';
 import * as race from './app/race.js';
 import { siteHeader, siteFooter } from './app/home.js';
-import { initAudio, setVolume } from './audio.js';
-import { bgm } from './bgm.js';
-
-const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
-let shownKey = '', args = [];
-setVolume(settings.volume);
-bgm.setVolume(settings.bgmVolume); bgm.setMuted(settings.bgmMuted);
 import { initAudio } from './audio.js';
 import { applySound } from './app/mixer.js';
+import { bgm } from './bgm.js';
 import { onRtc, onVoice, syncVoice } from './app/voice.js';
 
 const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
@@ -64,7 +58,7 @@ function load(d) {
   setTimeout(() => { // 로딩 화면이 먼저 그려지게 한다
     const r = S.room, me = r?.members.find(m => m.id === S.user.id); if (r?.state !== 'LOADING' || !me) return;
     if (race.trackVersion(d.mapId) !== d.version) return on.stale();
-    try { race.stop(); race.prepare(d.mapId, me.roles, me.team, r.mode, r.gameMode); } catch (e) { console.error(e); toast('3D 화면을 만들지 못했어요. 브라우저의 하드웨어 가속을 확인해 주세요.', 5000); return; }
+    try { race.stop(); race.prepare(d.mapId, me.roles, me.team, r.mode, r.gameMode, d.missions, d.cars?.[me.team], d.items); } catch (e) { console.error(e); toast('3D 화면을 만들지 못했어요. 브라우저의 하드웨어 가속을 확인해 주세요.', 5000); return; }
     const room = r.id ?? r.code; // 받는 동안 방이 바뀌었으면 보내지 않는다
     race.ready().then(() => { if (S.room?.state === 'LOADING' && (S.room.id ?? S.room.code) === room) send({ t: 'loaded', version: d.version }); });
   }, 60);
@@ -79,9 +73,7 @@ const on = net.on = {
     if (!d.inRoom) route(true);
   },
   error(d) { toast(d.msg, 3200); },
-  room(d) { S.room = d.room; S.queue = null; url(d.room.code); if (['FINISHED', 'RESULT'].includes(d.room.state)) bgm.stop(); if (LIVE.includes(d.room.state)) S.resultOpen = false; else if (LOBBY.includes(d.room.state) && race.active() && !$('game').classList.contains('replay')) race.stop(); race.crew(); route(); },
-  left(d) { S.room = null; url(); race.stop(); if (!S.resultOpen) S.screen = 'home'; if (d.notice) toast(d.notice, 3500); route(true); },
-  room(d) { S.room = d.room; S.queue = null; url(d.room.code); if (LIVE.includes(d.room.state)) S.resultOpen = false; else if (LOBBY.includes(d.room.state) && race.active() && !$('game').classList.contains('replay')) race.stop(); syncVoice(); race.crew(); route(); },
+  room(d) { S.room = d.room; S.queue = null; url(d.room.code); if (['FINISHED', 'RESULT'].includes(d.room.state)) bgm.stop(); if (LIVE.includes(d.room.state)) S.resultOpen = false; else if (LOBBY.includes(d.room.state) && race.active() && !$('game').classList.contains('replay')) race.stop(); syncVoice(); race.crew(); route(); },
   left(d) { S.room = null; syncVoice(); url(); race.stop(); if (!S.resultOpen) S.screen = 'home'; if (d.notice) toast(d.notice, 3500); route(true); },
   queue(d) { if (d.state === 'waiting') { S.queue = d; S.resultOpen = false; } else { S.queue = null; if (d.state === 'idle') S.screen = 'home'; if (d.reason) toast(d.reason, 4000); } if (d.state !== 'matched') route(true); },
   load, start(d) { S.resultOpen = false; race.start(d); route(); }, resume(d) { race.start(d, true); route(); },

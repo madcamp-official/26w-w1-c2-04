@@ -1,5 +1,5 @@
 export default {
-  mapId: 'jungle', version: 2, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 ~ 3분 30초', medals: [152, 205, 280],
+  mapId: 'jungle', version: 3, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 ~ 3분 30초', medals: [152, 205, 280],
   description: '좁은 흙길과 진흙, 나무다리가 이어지는 밀림. 폭포 옆 벼랑길을 지나 강 하류로 빠져나옵니다.',
   features: ['진흙 구간', '폭포 벼랑길', '거목 사이 숨은 길'],
   vehicleType: 'jeep', vehicleColor: '#4d6b2f',

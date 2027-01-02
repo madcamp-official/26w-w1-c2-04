@@ -2,6 +2,8 @@
 import { S, $, el, person, avatar, ROLES, GAME_MODES, playable, modeOf, modeName, roleInfo, TEAM, MAPS, mapOf, mapName, route, level, copy, toast, ask, txt } from './ui.js';
 import { send } from './net.js';
 import { mapCards, LIMIT } from './menu.js';
+import { icon } from './icons.js';
+import { garage } from './garage.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 
 const isLocal = /^(localhost|127\.|\[::1)/.test(location.hostname);
@@ -17,7 +19,7 @@ export function lobby() {
     if (!o && same) action = el('button', { 'data-seat': role, textContent: '앉기', onclick: () => send({ t: 'role', role }) });
     else if (mine) action = el('button', { className: 'ghost', textContent: '일어나기', onclick: () => send({ t: 'role', role }) });
     else if (o && same && me.roles.length) action = el('button', { className: swapFrom.includes(o.id) ? 'primary' : 'ghost', 'data-swap': role, textContent: swapFrom.includes(o.id) ? '교환 수락' : swapTo === o.id ? '요청 취소' : '바꾸기', onclick: () => send({ t: 'swap', to: o.id }) });
-    return el('li', { className: `seat ${role} ${o ? 'taken' : ''} ${mine ? 'mine' : ''}` }, el('i', { className: `part ${{ nav: 'map', pedal: 'gas' }[role] ?? 'wheel'}`, 'aria-hidden': 'true' }), el('div', { className: 'seatname' }, el('strong', { textContent: ROLES[role].name }), el('small', { textContent: roleInfo(r.gameMode, role).job })),
+    return el('li', { className: `seat ${role} ${o ? 'taken' : ''} ${mine ? 'mine' : ''}` }, el('div', { className: `rolepic role-${role}`, 'aria-hidden': 'true' }), mine && el('span', { className: 'chosen', textContent: '내 역할' }), el('div', { className: 'seatname' }, el('strong', { textContent: ROLES[role].name }), el('small', { textContent: roleInfo(r.gameMode, role).job })),
       o ? el('div', { className: 'who' }, person(o), el('span', { className: `tag ${o.online ? (o.ready ? 'ok' : '') : 'bad'}`, textContent: !o.online ? '연결 끊김' : o.ready ? '준비 완료' : '준비 중' }), o.id === r.hostId && el('span', { className: 'tag', textContent: '방장' }), o.voice && same && el('span', { className: `tag mic ${voiceState(o)}`, title: VOICE[voiceState(o)], textContent: '음성' })) : el('div', { className: 'who none', textContent: '비어 있음' }), action);
   };
   const team = t => {
@@ -30,22 +32,23 @@ export function lobby() {
   const status = !full && !solo ? `${r.size - r.members.length}명을 기다리고 있어요.` : empty.length ? `빈 역할: ${empty.join(', ')}` : waiting.length ? `준비를 기다리는 사람: ${waiting.join(', ')}` : host ? '모두 준비됐어요.' : '방장이 출발을 누르면 시작해요.';
   const m = mapOf(r.mapId), cfg = o => send({ t: 'config', ...o });
   const left = r.readyLeft !== null && el('b', { className: 'num count', id: 'readyLeft', textContent: r.readyLeft });
-  return el('main', { className: 'page lobby' },
-    el('header', { className: 'lobbytop' }, el('div', {}, el('p', { textContent: `${r.mode === 'practice' ? '' : `${r.gameMode} · `}${modeName(r.gameMode, r.mode)}${r.origin === 'ranked' ? ', 순위 점수 경기' : ''}` }), el('div', { className: 'codebig num', id: 'roomCode', textContent: r.code })),
-      custom && el('div', { className: 'invite' }, el('p', { textContent: '초대 링크' }), el('output', { id: 'invite', textContent: inviteLink() }), el('div', { className: 'row' }, el('button', { textContent: '링크 복사', onclick: () => copy(inviteLink(), '초대 링크를 복사했어요.') }), el('button', { className: 'ghost', textContent: '코드 복사', onclick: () => copy(r.code, '방 코드를 복사했어요.') }))),
-      el('div', { className: 'heads' }, el('span', { className: 'num', textContent: `${r.members.length}/${r.size}` }), '명'), el('button', { className: 'ghost', id: 'leave', textContent: '방 나가기', onclick: () => send({ t: 'leave' }) })),
+  return el('main', { className: `page lobby teams${r.teams}` },
+    el('header', { className: 'roomline' }, el('div', { className: 'roomid' }, el('small', { textContent: '방 코드' }), el('b', { className: 'codebig num', id: 'roomCode', textContent: r.code })),
+      custom && el('div', { className: 'invite' }, el('output', { id: 'invite', textContent: inviteLink() }), el('button', { className: 'line', onclick: () => copy(inviteLink(), '초대 링크를 복사했어요.') }, icon('key'), '초대 링크 복사'), el('button', { className: 'line', textContent: '코드 복사', onclick: () => copy(r.code, '방 코드를 복사했어요.') })),
+      el('p', { className: 'crewcount' }, icon('users'), el('b', { className: 'num', textContent: `${r.members.length} / ${r.size}` }), '명'), el('p', { className: 'kind', textContent: `${r.mode === 'practice' ? '' : `${r.gameMode} · `}${modeName(r.gameMode, r.mode)}${r.origin === 'ranked' ? ', 순위 점수 경기' : ''}` }), el('button', { className: 'line', id: 'leave', textContent: '나가기', onclick: () => send({ t: 'leave' }) })),
     r.notice && el('p', { className: 'notice', role: 'status', textContent: r.notice }),
     left && el('p', { className: 'notice' }, '매칭됐어요. ', left, '초 안에 준비를 눌러 주세요.'),
     el('div', { className: `teams n${r.teams}` }, Array.from({ length: r.teams }, (_, t) => team(t))),
-    el('section', { className: 'mapsec' }, el('h2', { textContent: '맵' }),
-      host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : m ? el('div', { className: 'mapone' }, el('div', { className: `map-preview photo-${m.mapId}`, role: 'img', 'aria-label': m.name }), el('div', {}, el('strong', { textContent: m.name }), el('p', {}, level(m.level), ` ${m.difficulty}, ${m.estimate}`)), route(m.mapId)) : el('p', { textContent: '무작위 트랙' }),
+    el('section', { className: 'mapsec' }, el('div', { className: `bigmap ${m ? `photo-${m.mapId}` : ''}`, role: 'img', 'aria-label': m?.name ?? '무작위 맵' }), el('div', { className: 'mapname' }, el('h2', { textContent: m?.name ?? '무작위 맵' }), m && el('p', {}, level(m.level), ` ${m.difficulty}, ${m.estimate}`), m && route(m.mapId)),
+      host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : null,
       host && custom && el('div', { className: 'row' }, r.mode !== 'practice' && select('공개', [['private', '코드나 링크로만'], ['public', '공개 목록에 표시']], r.visibility, visibility => cfg({ visibility })), select('모드', [...Object.keys(GAME_MODES).flatMap(g => ['coop', 'versus'].filter(k => g !== 'SOLO' && playable(g, k)).map(k => [`${g}:${k}`, `${g} ${modeName(g, k)}`])), ['TRIO:practice', '연습']], `${r.gameMode}:${r.mode}`, v => { const [gameMode, mode] = v.split(':'); cfg({ gameMode, mode }); }), r.mode === 'versus' && select('제한 시간', LIMIT, r.timeLimit, v => cfg({ timeLimit: +v }))),
       !(host && custom) && r.mode === 'versus' && el('p', { textContent: `제한 시간 ${r.timeLimit / 60}분` })),
+    custom && el('section', { className: 'carsec' }, el('h2', { textContent: r.teams > 1 ? `${TEAM[me.team].name} 팀의 차` : '차' }), garage({ value: r.cars[me.team], mapId: r.mapId, color: r.mode === 'versus' ? TEAM[me.team].color : undefined, disabled: r.members.some(x => x.team === me.team && x.ready), onpick: car => send({ t: 'car', car }), note: r.members.some(x => x.team === me.team && x.ready) ? '준비를 풀면 차를 바꿀 수 있어요.' : r.mapId === 'random' && !r.cars[me.team] ? '고르지 않으면 맵에 어울리는 차로 달려요.' : null })),
     el('footer', { className: 'bar' }, el('p', { id: 'status', textContent: status }),
-      r.mode !== 'practice' && el('button', { id: 'mic2', className: micOn() ? '' : 'ghost', 'aria-pressed': String(micOn()), textContent: micOn() ? '마이크 끄기' : '마이크 켜기', onclick: toggleMic }),
-      r.members.length > 1 && el('button', { id: 'ready', className: me.ready ? 'ghost' : 'primary', disabled: !me.roles.length, textContent: me.ready ? '준비 취소' : '준비', onclick: () => send({ t: 'ready', v: !me.ready }) }),
+      r.mode !== 'practice' && el('button', { id: 'mic2', className: micOn() ? 'line on' : 'line', 'aria-pressed': String(micOn()), textContent: micOn() ? '마이크 끄기' : '마이크 켜기', onclick: toggleMic }),
+      r.members.length > 1 && el('button', { id: 'ready', className: `switch ${me.ready ? 'on' : ''}`, role: 'switch', 'aria-checked': String(me.ready), disabled: !me.roles.length, textContent: me.ready ? '준비 완료' : '준비', onclick: () => send({ t: 'ready', v: !me.ready }) }),
       host && custom && r.mode === 'coop' && r.canStart && el('button', { id: 'teamq', textContent: '이 팀으로 대전 찾기', onclick: async () => { if (await ask(`이 팀으로 ${modeName(r.gameMode, 'versus')} 상대를 찾을까요?`, `이 방은 닫히고 ${per}명이 함께 대기열로 가요. 역할은 그대로예요.`, '찾기')) send({ t: 'queue', mode: 'versus' }); } }),
-      host && custom && el('button', { id: 'start', className: 'primary', disabled: !r.canStart, textContent: '출발', onclick: () => send({ t: 'start' }) })));
+      host && custom && el('button', { id: 'start', className: 'startrace', disabled: !r.canStart, textContent: '출발', onclick: () => send({ t: 'start' }) })));
 }
 export function loading() {
   const r = S.room, m = mapOf(r.mapId);

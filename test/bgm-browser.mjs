@@ -41,7 +41,7 @@ try{
   await sleep(200);assert.ok(await page.evaluate(()=>bgm.audio===originalAudio&&bgm.audio.currentTime>=beforeDuplicate));
   checks.push('Original MP3 hashes, default 25%, selected-map-only loading, actual playback, autoplay retry, one player per match');
 
-  await page.getByLabel('배경음악 음량').evaluate(e=>{e.value='.4';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.getByLabel('배경음악 음량').evaluate(e=>{e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.getByLabel('배경음악 음소거').check();assert.ok(await page.evaluate(()=>bgm.audio.paused));
   assert.deepEqual(await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('settings'));return [s.bgmVolume,s.bgmMuted];}),[.4,true]);
   const beforeReload=requests.length;await page.reload();await wait(()=>window.ready);assert.equal(requests.length,beforeReload);

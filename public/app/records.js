@@ -1,7 +1,8 @@
 // 결과, 대전 기록, 통계, 랭킹
 import { S, el, person, avatar, MAPS, modeName, modeOf, modePicker, pick, ROLES, TEAM, MEDAL, OUTCOME, mapOf, mapName, fmt, fmt2, when, toast, getTrack } from './ui.js';
 import { api, send } from './net.js';
-import { nav, head, chip } from './menu.js';
+import { nav, head } from './menu.js';
+import { icon } from './icons.js';
 import { openReplay } from './race.js';
 
 const rows = list => el('dl', { className: 'stats' }, list.filter(Boolean).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { className: 'num', textContent: v }))));
@@ -67,17 +68,21 @@ export const pages = {
         el('h2', { textContent: '맡은 역할' }), el('div', { className: 'bars' }, roles.map(r => el('div', {}, el('span', { textContent: ROLES[r].name }), el('i', { className: r, style: `width:${t[r] / top * 60}%` }), el('b', { className: 'num', textContent: `${t[r]}회` })))),
         el('h2', { textContent: '맵별 기록' }), table([['맵', m => mapName(m.mapId)], ['경기', m => m.plays, 'num'], ['완주', m => m.finishes, 'num'], ['최고', m => (m.best ? fmt2(m.best) : '없음'), 'num'], ['평균', m => (m.average ? fmt2(m.average) : '없음'), 'num']], maps, '')];
     };
-    return el('main', { className: 'page' }, head('대전 기록', chip()), tabs([['list', '최근 경기'], ['stats', '통계']], tab, k => nav.go('history', k, G)), tab === 'stats' && modePicker(G, v => nav.go('history', 'stats', v), 'gamemode', true), load(tab === 'stats' ? stats : list));
+    return el('main', { className: 'page' }, head('Records', '대전 기록'), tabs([['list', '최근 경기'], ['stats', '통계']], tab, k => nav.go('history', k, G)), tab === 'stats' && modePicker(G, v => nav.go('history', 'stats', v), 'gamemode', true), load(tab === 'stats' ? stats : list));
   },
   ranking(tab = 'time', mapId = 'kaist', G = pick.mode) {
-    const maps = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': '맵' }, MAPS.map(m => el('label', {}, el('input', { type: 'radio', name: 'rmap', checked: m.mapId === mapId, onchange: () => nav.go('ranking', tab, m.mapId, G) }), el('span', { textContent: m.name }))));
-    const place = ['순위', (d, i) => i + 1, 'num'], name = ['드라이버', d => who(d)];
-    const time = kind => async () => { const { rows: r } = await api(`/api/ranking?kind=${kind}&map=${mapId}&gameMode=${G}`); return table([place, name, ['기록', d => fmt2(d.time), 'num'], ['역할', d => d.role.split('+').map(k => ROLES[k]?.name).join(', ')], ['날짜', d => when(d.at)], ['', d => el('button', { className: 'ghost', textContent: '리플레이', onclick: () => watch(d.matchId, d.team, 1, 'ranking') })]], r, '등록된 기록 없음'); };
-    const body = { time: () => [maps, load(time('time'))],
+    const maps = el('div', { className: 'trackpick', role: 'radiogroup', 'aria-label': '맵' }, MAPS.map(m => el('label', { className: `photo-${m.mapId}` }, el('input', { type: 'radio', name: 'rmap', checked: m.mapId === mapId, 'aria-label': m.name, onchange: () => nav.go('ranking', tab, m.mapId, G) }), el('b', { textContent: m.name }))));
+    const place = ['순위', (d, i) => String(i + 1).padStart(2, '0'), 'num rank'], name = ['드라이버', d => who(d)];
+    const time = kind => async () => { const { rows: r } = await api(`/api/ranking?kind=${kind}&map=${mapId}&gameMode=${G}`); if (kind === 'time') aside(r[0]); return table([place, name, ['기록', d => fmt2(d.time), 'num'], ['역할', d => d.role.split('+').map(k => ROLES[k]?.name).join(', ')], ['날짜', d => when(d.at)], ['', d => el('button', { className: 'ghost', textContent: '리플레이', onclick: () => watch(d.matchId, d.team, 1, 'ranking') })]], r, '등록된 기록 없음'); };
+    // 오른쪽 판: 이 맵의 가장 빠른 기록과 내 기록
+    const best = el('div', { className: 'plate' }, el('h2', {}, el('span', { textContent: '최고 기록' }))), my = el('div', { className: 'plate' }, el('h2', {}, el('span', { textContent: '내 기록' })));
+    const lap = (v, by) => el('div', { className: 'lap' }, v ? [icon('clock'), el('b', { className: 'num', textContent: fmt2(v) })] : el('p', { className: 'none', textContent: '아직 기록이 없어요' }), v && by && el('small', { textContent: by }));
+    const aside = top => { best.append(el('div', { className: `platepic photo-${mapId}` }, el('b', { textContent: mapName(mapId) })), lap(top?.time, top?.nickname)); api(`/api/stats?gameMode=${G}`).then(({ maps: l }) => my.append(lap(l?.find(m => m.mapId === mapId)?.best))).catch(() => my.append(lap())); };
+    const body = { time: () => [maps, el('div', { className: 'board' }, load(time('time')), el('aside', {}, best, my))],
       rating: () => [load(async () => table([place, name, ['순위 점수', d => d.rating, 'num'], ['전적', d => `${d.wins}승 ${d.losses}패`, 'num']], (await api(`/api/ranking?kind=rating&gameMode=${G}`)).rows, '등록된 기록 없음'))],
       points: () => [load(async () => table([place, name, ['점수', d => d.points, 'num'], ['경기', d => d.matches, 'num'], ['완주', d => d.finishes, 'num']], (await api(`/api/ranking?kind=points&gameMode=${G}`)).rows, '등록된 기록 없음'))],
       friends: () => (S.user.guest ? [el('p', { className: 'empty', textContent: '로그인 필요' }), el('button', { className: 'primary', textContent: '계정 만들기', onclick: () => nav.go('account') })] : [friends(mapId), maps, load(time('friends'))]) }[tab]();
-    return el('main', { className: 'page' }, head('랭킹', chip()), tabs([['time', '맵 기록'], ...(G === 'SOLO' ? [] : [['rating', '팀 대전']]), ['points', '누적 점수'], ['friends', '친구']], tab, k => nav.go('ranking', k, mapId, G)), modePicker(G, v => nav.go('ranking', v === 'SOLO' && tab === 'rating' ? 'time' : tab, mapId, v), 'gamemode', true), body);
+    return el('main', { className: 'page ranking' }, head('Leaderboard', '리더보드', modePicker(G, v => nav.go('ranking', v === 'SOLO' && tab === 'rating' ? 'time' : tab, mapId, v), 'gamemode', true)), tabs([['time', '맵 기록'], ...(G === 'SOLO' ? [] : [['rating', '팀 대전']]), ['points', '누적 점수'], ['friends', '친구']], tab, k => nav.go('ranking', k, mapId, G)), body);
   },
 };
 function friends(mapId) {

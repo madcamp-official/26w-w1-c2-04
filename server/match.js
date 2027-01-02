@@ -1,5 +1,6 @@
 // 경기 하나. 팀마다 Game(차 한 대)을 돌리고, 승패와 통계를 서버 데이터로만 계산한다.
 import { Game } from '../shared/sim.js';
+import { ITEM } from '../shared/items.js';
 import { GAME_MODES, modeOf, allows } from '../shared/modes.js';
 
 export const ROLES = GAME_MODES.TRIO.roles;
@@ -7,11 +8,11 @@ const GRACE = 30, EMPTY_LIMIT = 30, COVER_AFTER = 12, MAX_LOG = 6000;
 const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : null);
 
 export class Match {
-  /** teams: [[{ userId, roles }]] */
-  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng }) {
-    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, over: false, graceEnd: null, clock: 0 });
+  /** teams: [[{ userId, roles }]], missions, hazards, seed: 이 경기의 미니게임과 맵 이벤트 배치. 두 팀이 같은 것을 받는다 */
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, items, cars = [], seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
+    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, hazards, items, seed, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, items, seed, vehicle: cars[index] ?? undefined }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }
@@ -28,6 +29,7 @@ export class Match {
     if (m.t === 'drift' && has('drift')) { if (typeof m.on !== 'boolean') return false; g.input.drift = m.on; note('d', +m.on); return true; }
     if (g.phase !== 'race' || !has(m.t)) return false;
     if (m.t === 'open') { if (!g.openGate()) return false; note('o', 1); return true; }
+    if (m.t === 'item') { if (!g.useItem()) return false; note('i', 1); return true; }
     if (m.t === 'boost') { g.boost(); note('b', 1); return true; }
     if (m.t === 'act' && (typeof m.v === 'number' || typeof m.v === 'string' && /^[LURD]$/.test(m.v))) { g.missionInput(m.v); note('a', m.v); return true; }
     if (m.t === 'reset') { g.reset(); note('r', 1); return true; }
@@ -46,7 +48,9 @@ export class Match {
     for (const t of live) {
       const g = t.game; g.step(dt);
       for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && e !== 'empty' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
-      g.events.length = 0;
+      for (const e of g.notes) if (t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]);
+      if (g.events.includes('useink')) for (const o of live) if (o !== t) { o.game.inkT = ITEM.ink; (o.out ??= []).push('inked'); } // 먹물은 상대 팀에게 간다
+      g.events.length = g.notes.length = 0;
       // 오래 끊긴 사람의 역할은 팀원이 이어받을 수 있게 풀어 둔다. 돌아왔을 때 아직 비어 있으면 되찾는다
       for (const p of t.players) if (!p.online && p.roles.length && (p.offT = (p.offT ?? 0) + dt) > COVER_AFTER) { p.stash = p.roles; p.roles = []; t.changed = true; }
       t.empty = t.players.some(p => p.online) ? 0 : t.empty + dt;
@@ -75,7 +79,7 @@ export class Match {
       o.rank = this.order().indexOf(f.team) + 1;
       o.rival = { ratio: +g.ratio.toFixed(3), cp: g.cp, done: g.phase === 'finished', time: g.phase === 'finished' ? +g.time.toFixed(2) : null, out: other.forfeit };
       if (this.gameMode === 'TRIO' && f.player.roles.includes('pedal')) Object.assign(o.rival, { x: +g.x.toFixed(1), z: +g.z.toFixed(1) }); // 미니맵에 찍을 자리만
-      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air });
+      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air, boost: +g.boostT.toFixed(2), drift: g.drift, dmg: Math.round(g.damage) });
     }
     return o;
   }
@@ -92,7 +96,7 @@ export class Match {
         const medal = finished ? medals.findIndex(m => g.time <= m) : -1;
         const points = finished ? 10 + ([30, 20, 10][medal] ?? 0) : 0;
         return {
-          team: t.index, finished, time: +g.time.toFixed(3), checkpoints: g.cp, checkpointTotal: this.track.checkpoints.length, progress: +g.ratio.toFixed(4), rank, outcome, medal, forfeit: t.forfeit, covered: t.covered,
+          team: t.index, vehicle: g.vehicle, finished, time: +g.time.toFixed(3), checkpoints: g.cp, checkpointTotal: this.track.checkpoints.length, progress: +g.ratio.toFixed(4), rank, outcome, medal, forfeit: t.forfeit, covered: t.covered,
           points: points + (outcome === 'win' ? 25 : outcome === 'loss' && !t.forfeit ? 5 : outcome === 'draw' ? 12 : 0),
           stats: { ...g.stats, top: +(g.stats.top * 3.6).toFixed(1), avg: +(g.stats.dist / Math.max(1, g.time) * 3.6).toFixed(1), off: +g.stats.off.toFixed(1) },
           splits: g.splits, replay: g.trace, events: t.events,

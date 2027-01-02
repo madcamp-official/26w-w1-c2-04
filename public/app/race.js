@@ -2,21 +2,22 @@
 import { wrap } from '/shared/track.js';
 import { CALLS } from '/shared/calls.js';
 import { createScene } from '../scene.js';
-import { initAudio, engine, fx, toggleMute } from '../audio.js';
-import { bgm } from '../bgm.js';
-import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, getTrack, settings } from './ui.js';
 import { createBooth } from '../booth.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 import { ambience, engine, fx, hush, rolling } from '../audio.js';
+import { bgm } from '../bgm.js';
 import { mixer } from './mixer.js';
 import * as effects from './effects.js';
+import { blockersOf } from '/shared/missions.js';
+import { DAMAGE } from '/shared/events.js';
+import { ITEMS } from '/shared/items.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, modeOf, getTrack, mapOf, settings } from './ui.js';
 import { send } from './net.js';
 
 const KEYS = Object.keys(ROLES), team = () => modeOf(info?.gameMode), gearName = g => (g < 0 ? 'R' : `D${g}`), MAXDEG = 120;
 const SURFACE = { broken: '갈라진 길', dirt: '흙길', sand: '모래', snow: '눈길', ice: '빙판', mud: '진흙', wood: '나무다리', water: '물' };
 const KMH = 280, CUE = ['arrows', 'tune', 'balance'], WIRE = [['#e0402c', '빨강'], ['#2f7de0', '파랑'], ['#e9b62c', '노랑'], ['#3bb06a', '초록']]; // CUE: 방향키를 쓰는 미션
-let info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, playing = false, shown = null, replay = null, spare = [];
+let ride = null, info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, blocks = [], playing = false, shown = null, replay = null, spare = [];
 const has = r => mine.includes(r) || (mine.includes('solo') && (r === 'nav' || r === 'drive')), sees = roles => roles.includes('nav') || roles.includes('solo'), steers = () => has('steer') || has('drive'), drives = () => has('pedal') || has('drive');
 /** 미니맵: TRIO는 페달만, DUO는 네비게이터만 본다 */
 const boosts = () => mine.some(r => team().can[r]?.includes('boost'));
@@ -24,38 +25,37 @@ const mapped = () => (info?.gameMode === 'TRIO' ? has('pedal') : has('nav'));
 
 // ---------- 장면 ----------
 /** 맵은 네비게이터만 만든다. 나머지 역할은 운전석이나 뒷바퀴만 있는 작은 장면을 쓴다. WebGL 컨텍스트가 섞이지 않게 캔버스를 매번 새로 단다 */
-export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO') {
-  track = getTrack(mapId); clear();
+export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null, car = null, items = null) {
+  track = getTrack(mapId); ride = car ?? track.data.vehicleType; $('wheel').dataset.car = ride; blocks = blockersOf(track, missions); $('mission').dataset.map = mapId; clear();
   if (!roles.length) return;
   const c = el('canvas', { id: 'c' });
   backdrop(mapId);
   if (!sees(roles)) {
     const pedals = roles.includes('pedal') || roles.includes('drive'), kind = roles.includes('steer') || roles.includes('drive') ? 'cockpit' : 'wheel'; $('boothCanvas').replaceChildren(c);
-    booth = createBooth(c, { kind, mapId, type: track.data.vehicleType, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
+    booth = createBooth(c, { kind, mapId, type: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
   }
   $('canvas').replaceChildren(c);
-  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
+  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, items, vehicle: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('canvas').replaceChildren(); $('boothCanvas').replaceChildren(); }
 export const trackVersion = mapId => getTrack(mapId).version;
-export function stop() { bgm.stop(); playing = false; replay = null; engine(0, false); releaseAll(); scene?.dispose(); scene = null; $('canvas').replaceChildren(); snaps = []; info = null; mine = []; }
 /** 장면의 텍스처와 모델이 준비될 때까지 */
 export const ready = () => (scene ?? booth)?.ready ?? Promise.resolve();
-export function stop() { playing = false; replay = null; hush(); releaseAll(); clear(); effects.clear(); curtain(false); snaps = []; info = null; mine = []; }
+export function stop() { bgm.stop(); playing = false; replay = null; hush(); releaseAll(); clear(); effects.clear(); curtain(false); snaps = []; info = null; mine = []; }
 export const active = () => playing;
 
 // ---------- 시작 / 재개 ----------
 export function start(d, resumed = false) {
   const changed = d.roles.join() !== mine.join(), fresh = !info || info.matchId !== d.matchId;
   info = d; mine = d.roles; replay = null;
+  if (['FINISHED', 'RESULT'].includes(S.room?.state)) bgm.stop(); else bgm.start(d.mapId, d.matchId);
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
-  if (track?.id !== d.mapId || want !== now || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode);
-  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = true; }
+  const car = d.cars?.[d.team] ?? null;
+  if (track?.id !== d.mapId || want !== now || (car && car !== ride) || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions, car, d.items);
+  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = $('alarm').hidden = $('itemBtn').hidden = true; }
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
   playing = true; spare = [];
-  if (['FINISHED', 'RESULT'].includes(S.room?.state)) bgm.stop(); else bgm.start(d.mapId, d.matchId);
-  for (const r of KEYS) $('game').classList.toggle(r, has(r));
   for (const [k, v] of [['nav', has('nav')], ['steer', steers()], ['pedal', drives()], ['drive', has('drive')], ['booth', mine.length > 0 && !has('nav')], ['canboost', boosts()], ['duo', d.gameMode === 'DUO'], ['solo', has('nav') && steers() && drives()], ['hasmap', mapped()]]) $('game').classList.toggle(k, v);
   $('game').classList.toggle('versus', d.mode === 'versus'); $('game').classList.remove('replay');
   $('replaybar').hidden = true;
@@ -103,18 +103,11 @@ export function snap(d) {
 // 글로 된 알림 대신 화면 전체의 효과와 소리로 알린다 (effects.js)
 let blocked = false;
 function event(e) {
-  fx(e);
-  if (SAY[e]) toast(SAY[e]);
-  if (e === 'checkpoint') { flash('f-cp', 800); const n = last.cp; toast(`체크포인트 ${n}/${track.checkpoints.length}, ${track.checkpoints[n - 1]?.name ?? ''}`); }
-  if (e === 'mission' && !has('nav')) toast('앞이 막혔어요! 기어 담당이 미션 중');
-  if (e === 'go') { txt($('big'), '출발!'); setTimeout(() => txt($('big'), ''), 900); }
-  if (e === 'finish') { bgm.stop(); txt($('big'), '완주!'); flash('f-fin', 2500); }
-  if (e === 'crash' || e === 'wall') { scene?.bump(e === 'crash' ? 1 : 0.5); flash('f-hit'); navigator.vibrate?.(e === 'crash' ? 300 : 120); }
-  effects.show(e, track.id);
+  effects.show(e, track.id); if (e === 'tick' || e === 'miss') stamp(e === 'tick');
   if (e === 'mission') blocked = true; if (e === 'solve') blocked = false;
   if (e === 'go') { txt($('big'), 'GO'); setTimeout(() => txt($('big'), ''), 900); }
   if (e === 'finish') return curtain(true);
-  const k = { crash: 1, wall: 0.5, blast: 1.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
+  const k = { crash: 1, wall: 0.5, blast: 1.3, avalanche: 1.1, rock: 1, robot: 0.5, fruit: 0.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
   if (e === 'blast') { const s = last; if (s && 'x' in s) scene?.blast(s.x, s.y ?? 0, s.z); }
 }
 /** 완주 시네마틱: 계기판이 걷히고 결승선에서 카메라가 차를 따라간다 */
@@ -148,7 +141,7 @@ function hud(d) {
   txt($('tinfo'), `체크포인트 ${d.cp}/${N}, 진행 ${Math.round(d.ratio * 100)}%${d.rival ? `, 상대 ${d.rival.cp}/${N}` : ''}`);
   if (booth && N > 1 && d.cp >= N - 1 && d.phase === 'race') booth.prepare(); // 완주 장면을 미리 준비한다
   if (d.rank) $('roleTag').dataset.rank = `${d.rank}위`; else delete $('roleTag').dataset.rank;
-  const msg = d.phase === 'finished' ? (d.rival && !d.rival.done && !d.rival.out ? '완주했어요. 상대 팀을 기다려요.' : '') : d.forfeit ? '팀 전원이 나가 기권 처리됐어요.' : d.hold > 0 ? `복귀 중, ${Math.ceil(d.hold)}초` : d.rival?.done ? `상대가 ${fmt2(d.rival.time)}에 완주! ${Math.ceil(d.grace ?? 0)}초 안에 들어오세요` : low && d.phase === 'race' ? `남은 시간 ${Math.ceil(left)}초` : d.wrong ? '반대 방향이에요' : blocked && !has('nav') ? '앞이 막혔어요 · 네비게이터가 미션 중' : '';
+  const msg = d.phase === 'finished' ? (d.rival && !d.rival.done && !d.rival.out ? '완주했어요. 상대 팀을 기다려요.' : '') : d.forfeit ? '팀 전원이 나가 기권 처리됐어요.' : d.hold > 0 ? `${d.fixing ? '응급 수리' : '복귀'} 중, ${Math.ceil(d.hold)}초` : d.rival?.done ? `상대가 ${fmt2(d.rival.time)}에 완주! ${Math.ceil(d.grace ?? 0)}초 안에 들어오세요` : low && d.phase === 'race' ? `남은 시간 ${Math.ceil(left)}초` : d.wrong ? '반대 방향이에요' : blocked && !has('nav') ? '앞이 막혔어요 · 네비게이터가 미션 중' : '';
   $('bar2').hidden = !msg; txt($('bar2'), msg);
   if ('gauge' in d) {
     $('boostBtn').style.setProperty('--g', d.boost > 0 ? d.boost / 2.2 : d.boosts > 1 ? 1 : d.gauge);
@@ -159,7 +152,7 @@ function hud(d) {
   if (has('nav') && 'x' in d) {
     txt($('navkmh'), d.kmh);
     $('edge').classList.toggle('on', !!d.off); txt($('surface'), d.off ? '도로 밖' : SURFACE[d.surface] ?? '');
-    mission(d.m);
+    mission(d.m); itemSlot(d); alarm(d.hz); health(d.dmg, d.fixing);
     const G = d.gate; $('gateBtn').hidden = !G; if (G) txt($('gateDist'), `${G.dist} m`);
     if (d.gates && !has('drive')) { scale($('dThr'), 'X', d.thr); scale($('dBrk'), 'X', d.brkp); $('dSteer').style.left = `${50 + d.steer * 46}%`; txt($('dState'), d.boost > 0 ? '부스터' : d.drift ? '드리프트' : d.brkp > 0.1 ? '브레이크' : d.thr > 0.1 ? '가속' : '대기'); }
   }
@@ -178,6 +171,39 @@ function secret(e, label, code) {
   e.replaceChildren(...(code && has('nav') ? [`${label} `, el('b', { className: 'num', textContent: code })] : code ? [`${label}. 네비게이터에게 불러 주세요`, el('b', { className: 'num', textContent: code }), el('button', { textContent: '화면에 띄워 주기', onclick: () => send({ t: 'call', i: 'code' }) })] : []));
 }
 
+// ---------- 맵 이벤트 경고와 차량 상태 ----------
+const SIGN = { // 삼각 표지 안에 들어가는 그림. 글 대신 모양으로 무엇이 오는지 알린다
+  avalanche: '<path d="M22 66 46 30l10 13 7-9 15 32z"/><circle cx="36" cy="27" r="5"/><circle cx="27" cy="38" r="4"/><circle cx="25" cy="51" r="5"/>',
+  fruit: '<path d="M29 33c4 22 18 33 42 30-3 7-11 10-20 9-16-2-25-18-25-36z"/><circle cx="62" cy="40" r="7"/>',
+  rock: '<path d="M38 24l14-3 9 9-4 13-15 2-8-9z"/><path d="M30 58l10-5 8 5-1 10H29zM56 55l11-2 6 8-4 7H56z"/>',
+  robot: '<rect x="33" y="33" width="34" height="25" rx="6"/><path d="M62 33V21h3v12z"/><circle cx="41" cy="63" r="6"/><circle cx="59" cy="63" r="6"/>',
+};
+const PACK = { // 아이템 그림
+  shield: '<path d="M24 5 41 11v12c0 11-7 17-17 21C14 40 7 34 7 23V11z"/><path class="cut" d="m16 24 6 6 11-13"/>', boost: '<path d="M27 3 9 27h12l-3 18 21-26H26z"/>', repair: '<path d="M43 12a11 11 0 0 1-15 12L14 42a5 5 0 0 1-8-7l16-15A11 11 0 0 1 35 5l-7 8 1 6 6 1z"/>',
+  sweep: '<path d="M31 4h5l-7 21h-5zM12 26h24l5 17H7z"/><path class="cut" d="M15 42v-8m8 8v-8m9 8v-8"/>', hint: '<path d="M24 4a14 14 0 0 0-8 25v5h16v-5A14 14 0 0 0 24 4zM17 37h14v3l-4 4h-6l-4-4z"/>', ink: '<path d="M24 4c6 10 14 16 14 25a14 14 0 0 1-28 0C10 20 18 14 24 4z"/><path class="cut" d="M16 30a8 8 0 0 0 7 7"/>',
+};
+/** 들고 있는 아이템. 비어 있으면 빈 칸만 보인다 */
+function itemSlot(d) {
+  const e = $('itemBtn'), on = 'item' in d; e.hidden = !on || d.phase === 'finished'; if (!on) return; const k = `${d.item}|${d.hinted}`; e.style.setProperty('--k', d.shield > 0 ? d.shield / 5 : 0); e.classList.toggle('live', d.shield > 0);
+  if (e.dataset.k === k) return; e.dataset.k = k; e.disabled = !d.item; const I = ITEMS[d.item]; e.classList.toggle('full', !!I); e.classList.toggle('hinted', !!d.hinted); e.title = I?.help ?? ''; e.setAttribute('aria-label', I ? `아이템 쓰기: ${I.name}. ${I.help}` : '가진 아이템 없음');
+  e.innerHTML = `<i><svg viewBox="0 0 48 48" aria-hidden="true">${PACK[d.item] ?? ''}</svg></i><strong>${I?.name ?? '아이템'}</strong><kbd>Q</kbd>`;
+}
+let hzKey = '';
+/** 경고: 표지판 그림, 도로 단면에서 비어 있는 쪽, 위험해지기까지 줄어드는 테두리 */
+function alarm(h) {
+  const e = $('alarm'), on = !!h && h.t < 12 && track && last.prog < h.s + h.len; e.hidden = !on; if (!on) { hzKey = ''; return; }
+  if (hzKey !== `${h.i}`) {
+    hzKey = `${h.i}`; const lanes = h.type === 'fruit' || h.type === 'rock'; e.className = h.type;
+    e.setAttribute('aria-label', { avalanche: '눈사태', fruit: '원숭이가 과일을 던져요', rock: '낙석', robot: '배달 로봇 행렬' }[h.type]);
+    e.innerHTML = `<svg viewBox="0 0 100 92" aria-hidden="true"><path class="tri" d="M50 5 96 86H4z"/><g transform="translate(18 27) scale(.64)">${SIGN[h.type]}</g></svg><div class="lanes" aria-hidden="true">${lanes ? [-1, 0, 1].map(k => `<i class="${k === h.lane ? 'safe' : 'bad'}">${k === h.lane ? '▲' : '✕'}</i>`).join('') : `<i class="flow ${h.side < 0 ? 'rev' : ''}">${'›'.repeat(5)}</i>`}</div>`;
+  }
+  e.classList.toggle('now', h.t > 2.5);
+}
+function health(v = 0, fixing = false) {
+  const e = $('health'), k = fixing ? 'fix' : v >= DAMAGE.limp ? 'bad' : v >= 25 ? 'mid' : 'ok'; if (e.dataset.v === `${v}${k}`) return; e.dataset.v = `${v}${k}`; e.className = k;
+  e.style.setProperty('--hp', fixing ? 1 : (100 - v) / 100); e.setAttribute('aria-label', `차량 상태 ${100 - v}%`);
+}
+
 // ---------- 미션 ----------
 const ARROW = { L: '←', U: '↑', R: '→', D: '↓' };
 const HELP = {
@@ -189,14 +215,17 @@ const helpOf = t => (t === 'code' && info.gameMode === 'SOLO' ? '아래에 적�
 const needle = () => { const p = (performance.now() / 1500) % 2; return p < 1 ? p : 2 - p; };
 const act = v => send({ t: 'act', v });
 const key = (label, v, cls = '') => el('button', { type: 'button', textContent: label, className: cls, onpointerdown: e => { e.preventDefault(); act(typeof v === 'function' ? v() : v); } });
-let mKey = '';
+let mKey = '', ink = {};
+/** 맞으면 ✓가 튀어 오르고, 틀리면 ✕가 흔들린다. 색을 구분하기 어려워도 모양과 움직임으로 알 수 있다 */
+function stamp(ok) { const e = $('mMark'); txt(e, ok ? '✓' : '✕'); e.className = ''; void e.offsetWidth; e.className = ok ? 'ok' : 'bad'; }
 function mission(m) {
   $('mission').hidden = !m;
   if (!m) { mKey = ''; return; }
   txt($('mDist'), `${m.dist} m`); $('mission').classList.toggle('lock', m.lock);
   const fresh = `${m.i}${m.q ?? ''}${m.wires ?? ''}`;
   if (mKey !== fresh) {
-    mKey = fresh; $('mission').dataset.type = m.type; txt($('mTitle'), track.data.blockers[m.i].title); txt($('mHelp'), helpOf(m.type));
+    const st = getComputedStyle($('mission')); ink = Object.fromEntries(['well', 'line', 'wave', 'ok'].map(k => [k, st.getPropertyValue(`--m-${k}`).trim()]));
+    mKey = fresh; $('mission').dataset.type = m.type; txt($('mTitle'), blocks[m.i].title); txt($('mHelp'), blocks[m.i].help ?? helpOf(m.type));
     const seq = n => el('div', { className: 'seq' }, Array.from({ length: n }, () => el('i')));
     const pad = (c, ...k) => el('div', { className: `pad ${c}` }, k);
     $('mBody').replaceChildren(...{
@@ -206,7 +235,7 @@ function mission(m) {
       memory: () => [seq(m.goal), pad('sig', ...[0, 1, 2, 3].map(k => key(k + 1, k)))],
       code: () => [seq(4), pad('ten', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(k => key(k, k)))],
       quiz: () => [el('p', { className: 'ask', textContent: m.q }), el('div', { className: 'opts' }, m.opts.map((o, k) => { const b = key('', k); b.append(el('kbd', { textContent: k + 1 }), ` ${o}`); return b; })), seq(m.goal)],
-      wires: () => [el('ol', { className: 'order' }, m.order.map(c => el('li', { style: `--w:${WIRE[c][0]}`, textContent: WIRE[c][1] }))), el('div', { className: 'wires' }, m.wires.map((c, k) => { const b = key('', k); b.style.setProperty('--w', WIRE[c][0]); b.setAttribute('aria-label', `${k + 1}번 ${WIRE[c][1]} 전선`); b.append(el('i'), el('kbd', { textContent: k + 1 })); return b; }))],
+      wires: () => [el('ol', { className: 'order' }, m.order.map(c => el('li', { style: `--w:${WIRE[c][0]}`, textContent: WIRE[c][1] }))), el('div', { className: 'wires' }, m.wires.map((c, k) => { const b = key('', k); b.style.setProperty('--w', WIRE[c][0]); b.setAttribute('aria-label', `${k + 1}번 ${WIRE[c][1]} 전선`); b.append(el('i'), el('small', { textContent: WIRE[c][1] }), el('kbd', { textContent: k + 1 })); return b; }))],
       whack: () => [el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad hit' }, [0, 1, 2, 3, 4, 5].map(k => key(k + 1, k)))],
       tune: () => [el('canvas', { className: 'scope', width: 420, height: 92 }), el('div', { className: 'band' }, el('i')), el('div', { className: 'pad' }, key('◀', 'L'), key('맞추기 (스페이스)', 'U'), key('▶', 'R')), seq(m.goal)],
       balance: () => [el('div', { className: 'level2' }, el('b'), el('i')), el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad' }, key('◀ 왼쪽', 'L'), key('오른쪽 ▶', 'R'))],
@@ -224,8 +253,8 @@ function mission(m) {
 }
 
 function scope(cv, m) { // 잡음 속에 묻힌 파형이 가까워질수록 또렷해진다
-  const c = cv.getContext('2d'), W = cv.width, H = cv.height, t = performance.now() / 1000, k = m.sig; c.fillStyle = '#04110c'; c.fillRect(0, 0, W, H); c.strokeStyle = '#1c4434'; c.lineWidth = 1; c.beginPath(); for (let x = 0; x <= W; x += 30) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 1; y < H; y += 30) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
-  c.strokeStyle = m.ok ? '#7dffb8' : '#3ccf86'; c.lineWidth = 2.5; c.beginPath(); for (let x = 0; x <= W; x += 3) c.lineTo(x, H / 2 + Math.sin(x * 0.07 + t * 9) * H * 0.38 * k * k + (Math.random() - 0.5) * H * 0.75 * (1 - k)); c.stroke();
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, t = performance.now() / 1000, k = m.sig; c.fillStyle = ink.well; c.fillRect(0, 0, W, H); c.strokeStyle = ink.line; c.lineWidth = 1; c.beginPath(); for (let x = 0; x <= W; x += 30) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 1; y < H; y += 30) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
+  c.strokeStyle = m.ok ? ink.ok : ink.wave; c.lineWidth = 2.5; c.beginPath(); for (let x = 0; x <= W; x += 3) c.lineTo(x, H / 2 + Math.sin(x * 0.07 + t * 9) * H * 0.38 * k * k + (Math.random() - 0.5) * H * 0.75 * (1 - k)); c.stroke();
 }
 
 // ---------- 입력 ----------
@@ -249,6 +278,7 @@ addEventListener('keydown', e => {
   if (digit && !(m && ['memory', 'code', 'quiz', 'wires', 'whack'].includes(m.type))) { $('calls').children[digit - 1]?.click(); return; }
   if (!has('nav')) return;
   if (c === 'KeyE' && boosts()) send({ t: 'boost' });
+  if (c === 'KeyQ' && last?.item) send({ t: 'item' });
   if (c === 'KeyF' && last?.gate) send({ t: 'open' });
   if (c === 'KeyR') send({ t: 'reset' });
   if (c === 'KeyC') scene?.toggleCam();
@@ -268,6 +298,7 @@ $('boostBtn').onclick = e => { send({ t: 'boost' }); e.currentTarget.blur(); };
 $('driftBtn').onpointerdown = e => { e.preventDefault(); $('driftBtn').setPointerCapture(e.pointerId); touch.drift = true; };
 $('driftBtn').onpointerup = $('driftBtn').onpointercancel = $('driftBtn').onlostpointercapture = () => { touch.drift = false; };
 $('gateBtn').onclick = e => { send({ t: 'open' }); e.currentTarget.blur(); };
+$('itemBtn').onclick = e => { send({ t: 'item' }); e.currentTarget.blur(); };
 $('mic').onclick = e => { toggleMic(); e.currentTarget.blur(); };
 $('resetBtn').onclick = e => { send({ t: 'reset' }); e.currentTarget.blur(); };
 $('camBtn').onclick = e => { scene?.toggleCam(); e.currentTarget.blur(); };
@@ -341,11 +372,11 @@ function pedalMap(d, dt) { spot ??= { x: d.x, z: d.z, h: d.h }; const k = Math.h
 let closeReplay = () => {};
 /** runs: [{ team, replay:[x,z,h,y], splits, events }]. 저장된 주행 경로를 그대로 다시 그린다 */
 export function openReplay(mapId, runs, onclose) {
-  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop'); info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
+  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions, runs[0].vehicle, runs[0].items); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
   const len = (Math.max(...runs.map(r => r.replay.length)) - 1) / 10;
   replay = { runs, t: 0, len, on: true, rate: 1, wait: true }; playing = true; const run_ = replay; ready().then(() => { run_.wait = false; }); // 차와 맵이 다 뜬 뒤에 돌린다
   $('game').className = 'nav replay hasmap'; effects.clear(); $('mic').hidden = true;
-  for (const id of ['mission', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
+  for (const id of ['mission', 'itemBtn', 'alarm', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
   txt($('attr'), track.data.attribution ? '© OpenStreetMap' : '');
   $('roleTag').replaceChildren(mark(), el('b', { textContent: '리플레이' })); delete $('roleTag').dataset.rank;
   const play = el('button', { textContent: '멈춤', onclick: () => { if (replay.t >= len) replay.t = 0; replay.on = !replay.on; txt(play, replay.on ? '멈춤' : '재생'); } });
@@ -358,12 +389,18 @@ function pose(run, t) {
   const tr = run.replay, i = Math.min(tr.length - 2, Math.floor(t * 10)), f = Math.min(1, t * 10 - i), a = tr[i], b = tr[i + 1], L = k => a[k] + (b[k] - a[k]) * f, dh = wrap(b[2] - a[2]), v = Math.hypot(b[0] - a[0], b[1] - a[1]) * 10, d = Math.max(0.3, v * 0.1);
   return { x: L(0), z: L(1), y: L(3), h: a[2] + dh * f, v: v > 90 ? 0 : v, steer: v > 1 ? Math.max(-1, Math.min(1, -dh * 10 / (v * 0.23))) : 0, brk: 0, grade: v > 1 ? Math.max(-0.3, Math.min(0.3, (b[3] - a[3]) / d)) : 0, air: false };
 }
+/** 남겨 둔 기록으로 그때의 이벤트와 차량 상태를 되살린다 */
+function hazardAt(run, past, t) {
+  const hp = past.findLast(e => /^hp\d/.test(e.type)), k = past.findLastIndex(e => /^ev\d/.test(e.type)), out = { dmg: hp ? +hp.type.slice(2) : 0 }; if (k < 0) return out;
+  const i = +past[k].type.slice(2), e = run.hazards?.[i]; if (e && t - past[k].t < 30) out.hz = { ...e, i, t: t - past[k].t, mask: past.slice(k).reduce((m, x) => (/^hit\d/.test(x.type) ? m | 1 << +x.type.slice(3) : m), 0) }; return out;
+}
 function playReplay(dt) {
   const R = replay; if (R.on && !R.wait) { R.t = Math.min(R.len, R.t + dt * R.rate); R.seek.value = R.t; }
   const run = R.runs[0], t = R.t, past = run.events.filter(e => e.t <= t), n = past.filter(e => e.type === 'solve').length, cp = run.splits.filter(x => x <= t).length;
-  const s = { ...pose(run, t), time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [] }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
-  scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color }); drawMap(s);
-  txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), '');
+  const used = past.findLast(e => e.type === 'useshield'), kept = used && !past.some(e => e.type === 'guard' && e.t >= used.t) ? Math.max(0, 5 - (t - used.t)) : 0, taken = []; for (const e of past) if (/^box\d/.test(e.type)) taken[+e.type.slice(3)] = true;
+  const s = { ...pose(run, t), shield: kept, taken, time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [], ...hazardAt(run, past, t) }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
+  scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color, otherCar: R.runs[1]?.vehicle }); drawMap(s);
+  txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), ''); health(s.dmg);
 }
 
 // ---------- 루프 ----------
@@ -374,7 +411,8 @@ function sample(now) {
   const a = snaps[i], b = snaps[i + 1];
   if (!b || !('x' in a) || !('x' in b)) return a;
   const f = Math.max(0, Math.min(1, (T - a.T) / (b.T - a.T || 1))), mix = (p, q) => { const o = { ...q, h: p.h + wrap(q.h - p.h) * f }, jump = Math.hypot(q.x - p.x, q.z - p.z) > 12; for (const k of ['x', 'y', 'z', 'v', 'steer', 'grade', 'time']) if (k in q && k in p) o[k] = jump ? q[k] : p[k] + (q[k] - p[k]) * f; return o; };
-  const s = mix(a, b); if (a.rival?.x !== undefined && b.rival?.x !== undefined) s.rival = mix(a.rival, b.rival); return s;
+  const s = mix(a, b); if (a.rival?.x !== undefined && b.rival?.x !== undefined) s.rival = mix(a.rival, b.rival);
+  if (a.hz && b.hz?.i === a.hz.i) s.hz = { ...b.hz, t: a.hz.t + (b.hz.t - a.hz.t) * f }; return s;
 }
 let prev = performance.now(), gripT = 1, micT = 0;
 (function frame(now) {
@@ -383,7 +421,7 @@ let prev = performance.now(), gripT = 1, micT = 0;
   if (!playing || document.body.dataset.screen !== 'game') return;
   if (replay) return scene && playReplay(dt);
   inputs(dt, now);
-  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); } }
+  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, ghostCar: info.ghostCar, otherCar: info.cars?.[1 - info.team], other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); } }
   if (last) effects.paint(dt, last.phase === 'race' && last.boost > 0 ? 1 : 0);
   if (booth && last) {
     if (mapped() && 'x' in last) pedalMap(last, dt); if (last.ground) { effects.wheels(last.ground, last.kmh ?? 0, dt, false, booth.kind === 'wheel'); rolling(last.ground, last.kmh ?? 0, !!last.drift); } ambience(track.id, 0, 0);

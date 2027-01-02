@@ -18,9 +18,7 @@ import { GAME_MODES, modeOf, queueOf } from '../shared/modes.js';
 const ICE = (() => { try { return JSON.parse(process.env.ICE_SERVERS ?? '') } catch { return [{ urls: 'stun:stun.l.google.com:19302' }]; } })();
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.mp3': 'audio/mpeg' };
-const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
+const MIME = { '.mp3': 'audio/mpeg', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/vendor/jsm/': 'node_modules/three/examples/jsm', '/': 'public' };
 // 화면 파일의 버전. 파일이 하나라도 바뀌면 달라진다.
 // Cloudflare 같은 프록시가 no-cache를 긴 캐시로 바꿔도, 새 HTML이 예전 JS와 섞이지 않게 주소를 /v-<버전>/으로 나눈다
@@ -39,7 +37,7 @@ const versioned = (html, v) => html.replace(/(href|src)="(?![a-z]+:|[/#])/g, `$1
   .replace(/<script type="importmap">.*?<\/script>/s, `<script type="importmap">${JSON.stringify({ imports: { three: `/v-${v}/vendor/three/three.module.js`, '/vendor/': `/v-${v}/vendor/`, '/shared/': `/v-${v}/shared/` } })}</script>`);
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
-const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset', 'open']);
+const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset', 'open', 'item']);
 
 export async function startServer({ port = 3000, host, dbFile, databaseUrl = process.env.DATABASE_URL, schema, quiet = false } = {}) {
   const db = await openDb({dbFile,databaseUrl,schema}), auth = createAuth(db), socks = new Map(), profiles = new Map();
@@ -68,22 +66,15 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
       if (p === '/index.html') { const html = versioned(await readFile(path.join(ROOT, 'public/index.html'), 'utf8'), await buildId()); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(html); }
       const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
       if (!file.startsWith(base + path.sep)) throw new Error('outside');
-      const body = await readFile(file);
-      if (path.extname(file) === '.mp3') res.setHeader('content-length', body.length);
-      res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
-    } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
-  });
-
-  voice = createVoiceServer({server, authenticate: req=>auth.user(req), rooms, online: id=>socks.has(id), profile:name});
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
       const st = await fileStat(file); if (!st.isFile()) throw new Error('not a file');
       const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, cache = tag ? (tag[1] === await buildId() ? 'public, max-age=31536000, immutable' : 'no-store') : p.startsWith('/fonts/') ? 'public, max-age=2592000' : 'no-cache';
       res.setHeader('etag', etag); res.setHeader('cache-control', cache);
       if (String(req.headers['if-none-match'] ?? '').replace(/^W\//, '') === etag) { res.writeHead(304); return res.end(); }
-      const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8' }); res.end(body);
+      const body = await readFile(file); res.writeHead(200, { 'content-length': body.length, 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8' }); res.end(body);
     } catch { if (!res.headersSent) res.writeHead(404, { 'cache-control': 'no-store' }); res.end('not found'); }
   });
 
+  voice = createVoiceServer({server, authenticate: req=>auth.user(req), rooms, online: id=>socks.has(id), profile:name});
   const wss = new WebSocketServer({ noServer: true, maxPayload: 12288 });
   server.on('upgrade', async (req, sock, head) => {
     if(new URL(req.url,'http://local').pathname==='/voice') return;

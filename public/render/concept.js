@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/jsm/loaders/GLTFLoader.js';
 import { softParticle } from './materials.js';
+import { hash } from './kit.js';
 import { CODED, lugs, parts, reshape, WHEEL } from './bodies.js';
 
 const ROOT = new URL('..', import.meta.url).pathname, gltf = new GLTFLoader();
+const DENTS = 12;
 export const AXLE = { x: 0.983, r: 0.384, front: 1.486, rear: -1.314 }, MID = (AXLE.front + AXLE.rear) / 2;
 /** 부스터 불꽃과 게이지의 형광색. 대전 상대는 분홍 */
 export const NEON = { own: '#00f5ff', rival: '#ff2bd6' };
@@ -21,14 +23,20 @@ export async function loadPart(name) { const g = await gltf.loadAsync(`${ROOT}as
 
 /** 모델의 재질을 도색에 맞게 다시 칠한다. 같은 이름의 재질은 하나로 합친다 */
 export function createPaint(type, color, { quality = 'high', accent = '#b8400f', ghost = false } = {}) {
-  const T = trimOf(type), made = new Map(), glossy = quality === 'high' && !ghost, uDirt = { value: ghost ? 0 : T.dirt }, uDust = { value: new THREE.Color(T.dust) }, uWear = { value: 0 }; // uWear 0~1: 달리며 쌓인 긁힘과 흙먼지
+  const T = trimOf(type), made = new Map(), glossy = quality === 'high' && !ghost, uDirt = { value: ghost ? 0 : T.dirt }, uDust = { value: new THREE.Color(T.dust) }, uWear = { value: 0 }, uDent = { value: Array.from({ length: DENTS }, () => new THREE.Vector4()) }; // uWear 0~1: 달리며 쌓인 긁힘과 흙먼지, uDent: 부딪힌 자리(차 좌표)와 세기
   // 아래쪽과 뒤쪽일수록 흙이 많이 튄다
   const soil = m => { if (ghost) return m; m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uDirt, uDust, uWear });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform mat3 local; uniform vec3 localT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = local * position + localT;');
+    Object.assign(s.uniforms, { uDirt, uDust, uWear, uDent, uBody: { value: /^(Paint|Trim|Mechanical)/.test(m.name) ? 1 : 0 } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP; uniform mat3 local; uniform vec3 localT; uniform float uBody; uniform vec4 uDent[${DENTS}];`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vP = local * position + localT;
+      if (uBody > 0.5) { // 부딪힌 자리를 안으로 밀어 넣는다
+        vec3 push = vec3(0.0); for (int i = 0; i < ${DENTS}; i++) { vec4 d = uDent[i]; if (d.w < 0.01) continue; vec3 q = vP - d.xyz; q.y *= 0.8; float k = 1.0 - smoothstep(0.0, 0.3 + d.w * 0.42, length(q)); if (k <= 0.0) continue;
+          vec3 in_ = abs(d.z) > 1.75 ? vec3(-d.x * 0.35, 0.05, -sign(d.z)) : vec3(-sign(d.x), 0.04, 0.0); push += in_ * k * d.w * (0.1 + 0.022 * sin(vP.y * 11.0 + d.x * 9.0) * sin(vP.z * 8.0 + vP.x * 7.0 + d.z)); }
+        transformed += inverse(local) * clamp(push, -0.13, 0.13);
+      }`);
     s.uniforms.local = m.userData.local; s.uniforms.localT = m.userData.localT;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vP; uniform float uDirt, uWear; uniform vec3 uDust; float gSoil;
+      varying vec3 vP; uniform float uDirt, uWear, uBody; uniform vec4 uDent[${DENTS}]; uniform vec3 uDust; float gSoil, gHit;
       float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -38,7 +46,14 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
       if (uWear > 0.01) { // 옆으로 길게 난 긁힘. 찌그러뜨리는 대신 칠만 벗긴다
         float cut = n3(vec3(vP.x * 5.0, vP.y * 170.0 + vP.z * 9.0 + vP.x * 14.0, vP.z * 1.6)), where_ = n3(vP * 2.3 + 7.0), sc = smoothstep(0.8 - uWear * 0.14, 0.86 - uWear * 0.1, cut) * smoothstep(0.62 - uWear * 0.34, 0.74 - uWear * 0.3, where_);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.135, 0.14), sc * 0.8); gSoil = max(gSoil, sc * 0.75);
+      }
+      gHit = 0.0; if (uBody > 0.5) { // 부딪힌 자리: 칠이 쓸려 나가고, 속의 쇠가 드러나고, 둘레에 검은 자국이 번진다
+        for (int i = 0; i < ${DENTS}; i++) { vec4 d = uDent[i]; if (d.w < 0.01) continue; vec3 q = vP - d.xyz; if (abs(d.z) <= 1.75) q.z *= 0.45; gHit = max(gHit, (1.0 - smoothstep(0.05, 0.28 + d.w * 0.4, length(q))) * (0.45 + d.w * 0.55)); }
+        if (gHit > 0.01) { float rub = n3(vec3(vP.x * 6.0, vP.y * 95.0, vP.z * 4.0)), chip = n3(vP * 26.0) * 0.6 + rub * 0.4, scuff = smoothstep(1.02 - gHit * 0.75, 1.12 - gHit * 0.6, rub + gHit * 0.35), bare = smoothstep(0.98 - gHit * 0.5, 1.02 - gHit * 0.46, chip);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + 0.03, gHit * 0.45); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.1, 0.105), scuff * 0.75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.51, 0.53), bare * 0.9); gSoil = max(gSoil, scuff * 0.7); }
       }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (gHit > 0.02) { vec3 e = vec3(0.02, 0.0, 0.0), w = vP * 5.5; float n0 = n3(w); normal = normalize(normal + mat3(viewMatrix) * (vec3(n3(w + e.xyy * 9.0), n3(w + e.yxy * 9.0), n3(w + e.yyx * 9.0)) - n0) * gHit * 5.0); } // 우그러진 판의 울퉁불퉁한 반사`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, gSoil);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gSoil;');
     if (m.isMeshPhysicalMaterial) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1.0 - gSoil;');
@@ -78,6 +93,8 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
     },
     get(name) { return [...made.values()].filter(m => m.name === name); },
     wear(v) { uWear.value = v; },
+    /** 부딪힌 기록(shared/sim.js의 mark)을 차체 위의 자리로 옮긴다. 같은 기록이면 언제나 같은 모양이다 */
+    dent(s) { const seen = {}; uDent.value.forEach((d, i) => { const c = s[i]; if (!c) return d.set(0, 0, 0, 0); const k = c.toUpperCase(), n = seen[k] = (seen[k] ?? 0) + 1, r = q => hash(n * 3.7 + q, k.charCodeAt(0)), side = k === 'L' || k === 'E' ? 1 : -1, big = c === k ? 0.75 + r(4) * 0.35 : 0.34; if (k === 'L' || k === 'R') d.set(side * 0.93, 0.5 + r(1) * 0.32, 1.5 - r(2) * 3, big); else if (k === 'B') d.set(r(1) * 1.2 - 0.6, 0.6, -2, big); else if (k === 'F') d.set(r(1) * 0.9 - 0.45, 0.55 + r(2) * 0.25, 2.2, big); else d.set(side * (0.62 + r(1) * 0.2), 0.58 + r(2) * 0.2, 1.98, big); }); },
     setColor(c) { for (const m of this.get('Paint 1')) m.color.set(c); },
   };
 }
@@ -93,8 +110,9 @@ export function buildCar(type, color, { ghost = false, lite = false, quality = '
   const g = new THREE.Group(), sway = new THREE.Group(), paint = createPaint(type, color ?? trimOf(type).color, { quality, ghost }), { T } = paint, W = WHEEL[type] ?? WHEEL.sedan, r = AXLE.r * W.r;
   g.add(sway); sway.visible = false;
   const wheels = [[1, AXLE.front], [-1, AXLE.front], [1, AXLE.rear], [-1, AXLE.rear]].map(([x, z]) => { const w = new THREE.Group(), spin = new THREE.Group(); w.add(spin); w.position.set(x * AXLE.x, r, z - MID); g.add(w); return { w, spin, r, side: x }; });
-  const skin = { emissiveIntensity: 0.55 }; let flames = null, worn = 0;
+  const skin = { emissiveIntensity: 0.55 }; let flames = null, worn = 0, marks = '';
   const car = { g, body: sway, wheels, skin, flames, length: 4.36, v: 0, acc: 0, setColor: c => c && paint.setColor(c), ready: null,
+    dent(s) { if (!ghost && s !== marks) paint.dent(marks = s); },
     wear(v, dt) { if (!ghost) paint.wear(worn += (v - worn) * Math.min(1, dt * 2.5)); },
     update() { for (const m of paint.get('Brakelight')) m.emissiveIntensity = skin.emissiveIntensity * 1.6; } };
   const coded = CODED.has(type), light = lite || ghost;

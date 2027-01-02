@@ -54,7 +54,6 @@
 | `bicycle.glb` 자전거 (Old Bicycle) | [Sketchfab](https://sketchfab.com/3d-models/none-17ab00cb733443a2b552a2b620a68087) | Tidominer | - |
 | `scooter.glb` 전동 킥보드 (Electric Scooter) | [Sketchfab](https://sketchfab.com/3d-models/none-f3785071e9244d83ba311b7da48a1085) | Gest.lt | - |
 | `robot.glb` 배달 로봇 (Starship Delivery Robot Model) | [Sketchfab](https://sketchfab.com/3d-models/none-4aef60939c3743cdbaece6b1e5bda21a) | Jack Condra | 로고를 지움 |
-| `snowmobile.glb` 설상차 (HCR2 Snowmobile) | [Sketchfab](https://sketchfab.com/3d-models/none-b401b7ee6127461bb338ec1ab2c6e9c9) | oakar258 | - |
 | `snowman.glb` 눈사람 (Snowman - Low Poly) | [Sketchfab](https://sketchfab.com/3d-models/none-1390c6cae6b34933a06a88502e284236) | Bharad | - |
 | `busstop.glb` 버스 정류장 (Bus Stop) | [Sketchfab](https://sketchfab.com/3d-models/none-367bdb5ca8c745978410c6e3ffd9b910) | bloooob | - |
 | `totem.glb` 토템 (Totem Pole) | [Sketchfab](https://sketchfab.com/3d-models/none-5b0ded8fb51c4e89b0018d42f9ea3192) | dudemeister | - |

@@ -37,7 +37,8 @@ export function createBooth(canvas, { kind, mapId, type, color, quality = 'mediu
     return {
       size(a) { cam.aspect = a; cam.updateProjectionMatrix(); },
       render(dt) { u += dt; const c = coast(u), pose = { x: 0, y: 0, z: c.along, h: c.yaw, v: c.v, steer: c.drift ? -0.8 : 0, brk: u > 1.8 ? 1 : 0, lat: c.drift ? 5 : 0, drift: c.drift ? 1 : 0, boost: 0, surface: { wasteland: 'sand', frozen: 'snow', jungle: 'dirt' }[mapId] ?? 'asphalt' }; poseCar(car, pose, dt); shoot(cam, u, pose, line, !motion); cam.position.y = Math.max(0.3, cam.position.y); sun.position.set(pose.x - 14, 22, pose.z - 12); sun.target.position.set(0, 0, pose.z); P.update(u, pose); spray(pose, dt, '#a8896f'); renderer.render(sc, cam); },
-      warm() { setTimeout(() => { if (!over && !dead) { renderer.compileAsync(sc, cam).catch(() => {}); for (const q of own) if (q.image) renderer.initTexture(q); } }, 1500); },
+      warm() { // 셰이더와 텍스처를 한 번에 올리면 멈추므로 쉬는 틈마다 하나씩 올린다
+        const idle = globalThis.requestIdleCallback ?? (f => setTimeout(f, 60)), q = own.slice(); setTimeout(() => { if (over || dead) return; renderer.compileAsync(sc, cam).catch(() => {}); (function one() { if (over || dead) return; const x = q.shift(); if (!x) return; if (x.image) renderer.initTexture(x); idle(one); })(); }, 1200); },
       dispose() { if (over) return; over = true; P.dispose(); own.forEach(q => q.dispose()); sc.environment = sc.background = null; sc.traverse(o => { o.geometry?.dispose?.(); for (const m of o.material ? [o.material].flat() : []) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } }); },
     };
   }

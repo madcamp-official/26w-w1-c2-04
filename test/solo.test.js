@@ -1,3 +1,4 @@
+import { POOL } from '../shared/missions.js';
 // SOLO(혼자서 모든 조작)와 새 미션, 점프 판정
 import { describe, it as test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +15,8 @@ import { openDb } from '../server/sqlite.js';
 const DT = 1 / 60;
 /** 그 미션이 떠 있는 상태를 만든다 */
 const facing = type => {
-  for (const { mapId } of MAPS) { const t = getTrack(mapId), i = t.blockers.findIndex(b => b.type === type); if (i < 0) continue;
-    const g = new Game(t), b = t.blockers[i], p = t.at(0, b.s - 20); g.cd = 0; g.step(DT); Object.assign(g, { x: p.x, y: p.y, z: p.z, h: p.h, path: 0, s: b.s - 20, d: 0, v: 0, prog: b.s - 20, spot: p }); g.solved = t.blockers.map((_, j) => j < i); g.step(DT); assert.equal(g.mission?.type, type); return g; }
+  for (const { mapId } of MAPS) { const t = getTrack(mapId); if (!POOL[mapId].some(p => p.type === type)) continue; const i = 0;
+    const g = new Game(t, Math.random, { missions: [type, ...POOL[mapId].map(p => p.type).filter(k => k !== type)] }), b = t.blockers[i], p = t.at(0, b.s - 20); g.cd = 0; g.step(DT); Object.assign(g, { x: p.x, y: p.y, z: p.z, h: p.h, path: 0, s: b.s - 20, d: 0, v: 0, prog: b.s - 20, spot: p }); g.solved = t.blockers.map((_, j) => j < i); g.step(DT); assert.equal(g.mission?.type, type); return g; }
   throw new Error(type);
 };
 const run = (g, sec) => { for (let i = 0; i < sec * 60; i++) g.step(DT); };

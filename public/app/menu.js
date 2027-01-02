@@ -1,7 +1,7 @@
 // 메인 화면, 방 만들기, 방 찾기, 매칭 대기, 게임 방법, 설정, 계정
 import { logo, S, el, avatar, person, MAPS, GAME_MODES, modeOf, modeName, modePicker, pick, roleInfo, ROLES, mapName, level, toast, settings, saveSettings, txt } from './ui.js';
 import { api, send, reconnect } from './net.js';
-import { mixer, applyBgm } from './mixer.js';
+import { mixer, voiceBox, applyBgm } from './mixer.js';
 import { raceHome } from './home.js';
 import { icon } from './icons.js';
 
@@ -76,7 +76,7 @@ export const screens = {
       el('section', { className: 'prose' }, el('h2', { textContent: '미션' }), el('p', { textContent: '맵마다 다른 장애물이 길을 막아요 · 네비게이터가 풀고, 솔로는 직접 풀어요 · 암호는 TRIO에서 핸들과 페달이 두 자리씩, DUO에서 운전자가 네 자리를 알려 줘요' }),
         el('h2', { textContent: '시야' }), el('p', { textContent: '앞길은 네비게이터만 봐요 · 미니맵은 TRIO에서는 페달이, DUO에서는 네비게이터가 가지고 있어요 · 핸들과 운전자는 운전석, 페달은 뒷바퀴를 봐요 · 화면을 마우스로 끌면 시점이 돌고 휠로 가까워져요' }),
         el('h2', { textContent: '지름길' }), el('p', { textContent: '지도에는 나오지 않아요. 갈림길을 눈으로 찾아야 해요 · DUO에서는 차단기가 내려와 있어서 네비게이터가 가까이 왔을 때 F로 열어야 해요' }),
-        el('h2', { textContent: '음성 채팅' }), el('p', { textContent: '대기실과 경기에서 마이크를 켜면 같은 팀끼리만 들려요 · 경기 중에는 V 키' }),
+        el('h2', { textContent: '음성 채팅' }), el('p', { textContent: '같은 팀끼리만 들려요 · 말하려면 마이크, 듣기만 하려면 팀 음성 듣기 · 경기 중에는 V 키. 설정에서 V를 누르는 동안만 말하게 바꿀 수 있어요' }),
         el('h2', { textContent: '드리프트와 부스터' }), el('p', { textContent: '핸들이 드리프트(스페이스)로 게이지를 채우면 부스터가 생겨요. 최대 2개까지 모으고, TRIO는 네비게이터가 E로, DUO는 운전자가 Shift로 써요 · 변속은 자동 · 숫자 키: 팀원 호출' }),
         el('h2', { textContent: '체크포인트' }), el('p', { textContent: '순서대로 통과 · 복귀 시 3초 정지' }),
         el('h2', { textContent: '팀 대전' }), el('p', { textContent: '선착순 승리 · 상대 완주 유예 30초 · 시간 초과 시 체크포인트 → 진행 거리 순' }),
@@ -85,7 +85,7 @@ export const screens = {
   },
   settings() {
     return el('main', { className: 'page' }, head('Settings', '설정'),
-      el('section', {}, el('h2', { textContent: '소리' }), mixer(), el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: settings.bgmMuted, 'aria-label': '배경음악 음소거', onchange: e => { settings.bgmMuted = e.target.checked; applyBgm(); saveSettings(); } }), ' 배경음악 끄기'), el('p', { className: 'note', textContent: '경기 중에도 위쪽 소리 단추로 바꿀 수 있어요.' })),
+      el('section', {}, el('h2', { textContent: '소리' }), mixer(), el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: settings.bgmMuted, 'aria-label': '배경음악 음소거', onchange: e => { settings.bgmMuted = e.target.checked; applyBgm(); saveSettings(); } }), ' 배경음악 끄기'), voiceBox(), el('p', { className: 'note', textContent: '경기 중에도 위쪽 소리 단추로 바꿀 수 있어요.' })),
       el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['medium', '중간'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
       el('section', {}, el('h2', { textContent: '주행 연출' }), radios('camera', [['on', '켜기'], ['off', '끄기']], settings.motion ? 'on' : 'off', v => { settings.motion = v === 'on'; saveSettings(); }), el('p', { className: 'note', textContent: '출발 전 연출, 시야각 변화, 충돌 때 화면 흔들림이에요. 어지러우면 꺼 주세요.' })),
       el('section', {}, el('h2', { textContent: '시네마틱 배경 모션' }), radios('menu3d', [['on', '켜기'], ['off', '끄기']], settings.menu3d ? 'on' : 'off', v => { settings.menu3d = v === 'on'; saveSettings(); })));

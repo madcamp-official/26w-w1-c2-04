@@ -24,7 +24,7 @@ test('드리프트로 게이지를 채우면 부스터가 생기고, 두 개까�
   run(g, 1200); assert.ok(g.boosts <= 2);
   const s = racing(wide()); s.v = 20; s.input = { steer: 1, thr: 1, brk: 0, drift: false }; run(s, 300); assert.equal(s.gauge, 0);
 });
-test('드리프트: 바로 미끄러지고, 더 작게 돌고, 제자리에서 돌지 않고, 손을 떼면 0.3초 안에 안정된다', () => {
+test('드리프트: 0.3초 안에 스르르 미끄러지고, 더 작게 돌고, 제자리에서 돌지 않고, 손을 떼면 0.6초에 걸쳐 안정된다. 회전이 홱 바뀌지 않는다', () => {
   for (const M of MAPS) for (const v of [12, 16, 22, 30]) {
     const t = loadMap({ ...M, mapId: 'pad', roadSegments: [{ id: 'main', half: 900, wall: 1000, points: [[0, -900, 0], [0, 0, 0], [0, 900, 0]] }], shortcuts: [], blockers: [], obstacles: [], checkpoints: [{ p: 1 }], finish: 1.9 });
     const start = drift => { const g = racing(t); g.v = v; g.gear = 3; g.input = { steer: 1, thr: 1, brk: 0, drift }; return g; };
@@ -32,9 +32,10 @@ test('드리프트: 바로 미끄러지고, 더 작게 돌고, 제자리에서 �
     // 같은 속도를 유지한 채 진행 방향이 얼마나 돌아가는지로 반경을 잰다
     const radius = drift => { const g = start(drift); let a = 0, last = null, n = 0; for (let i = 0; i < 150; i++) { const k = v / Math.max(1, Math.hypot(g.v, g.lat)); g.v *= k; g.lat *= k; const { x, z } = g; g.step(DT); assert.ok(slip(g) < 1.05, `${at} 미끄럼각 ${slip(g)}`); const c = Math.atan2(g.x - x, g.z - z); if (i > 45) { if (last !== null) { a += Math.atan2(Math.sin(c - last), Math.cos(c - last)); n++; } last = c; } } return v * n * DT / Math.abs(a); };
     assert.ok(radius(true) < radius(false) * 0.7, `${at} 반경`);
-    const g = start(true); run(g, 9); assert.ok(slip(g) > 0.15, `${at} 누른 직후 ${slip(g)}`);
-    run(g, 50); const c = start(true); run(c, 59); const before = slip(c); c.input.steer = -1; run(c, 12); assert.ok(slip(c) < before * 0.7, `${at} 카운터`);
-    g.input = { steer: 0, thr: 1, brk: 0, drift: false }; run(g, 18); assert.ok(Math.abs(g.lat) < 0.8 && !g.drift, `${at} 안정 ${g.lat}`);
+    const g = start(true); let w0 = null, jerk = 0; const ride = (q, n) => { for (let i = 0; i < n; i++) { const h = q.h; q.step(DT); const w = Math.atan2(Math.sin(q.h - h), Math.cos(q.h - h)) / DT; if (w0 !== null) jerk = Math.max(jerk, Math.abs(w - w0) / DT); w0 = w; } };
+    ride(g, 18); assert.ok(slip(g) > 0.12, `${at} 누른 직후 ${slip(g)}`);
+    ride(g, 41); const c = start(true); run(c, 59); const before = slip(c); c.input.steer = -1; run(c, 22); assert.ok(slip(c) < before * 0.7, `${at} 카운터`);
+    g.input = { steer: 0, thr: 1, brk: 0, drift: false }; ride(g, 36); assert.ok(Math.abs(g.lat) < 0.8 && !g.drift, `${at} 안정 ${g.lat}`); assert.ok(jerk < 20, `${at} 각가속도 ${jerk}`); // 예전에는 30이 넘었다
   }
 });
 test('부스터는 모은 만큼만 쓰고, 쓰면 더 빨라진다', () => {

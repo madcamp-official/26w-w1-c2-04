@@ -1,10 +1,10 @@
 // 대기실과 맵 로딩 화면
-import { S, $, el, person, avatar, ROLES, GAME_MODES, playable, modeOf, modeName, roleInfo, TEAM, MAPS, mapOf, mapName, route, level, copy, toast, ask, txt } from './ui.js';
+import { S, $, el, person, avatar, ROLES, GAME_MODES, playable, modeOf, modeName, roleInfo, TEAM, MAPS, mapOf, mapName, route, level, copy, toast, ask, txt, settings } from './ui.js';
 import { send } from './net.js';
 import { mapCards, LIMIT } from './menu.js';
 import { icon } from './icons.js';
 import { garage } from './garage.js';
-import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
+import { toggleMic, micOn, setListen, voiceState, VOICE } from './voice.js';
 
 const isLocal = /^(localhost|127\.|\[::1)/.test(location.hostname);
 export const inviteLink = () => `${isLocal && S.lan.length ? S.lan[0] : location.origin}/?room=${S.room.code}`;
@@ -46,6 +46,7 @@ export function lobby() {
     custom && el('section', { className: 'carsec' }, el('h2', { textContent: r.teams > 1 ? `${TEAM[me.team].name} 팀의 차` : '차' }), garage({ value: r.cars[me.team], mapId: r.mapId, color: r.mode === 'versus' ? TEAM[me.team].color : undefined, disabled: r.members.some(x => x.team === me.team && x.ready), onpick: car => send({ t: 'car', car }), note: r.members.some(x => x.team === me.team && x.ready) ? '준비를 풀면 차를 바꿀 수 있어요.' : r.mapId === 'random' && !r.cars[me.team] ? '고르지 않으면 맵에 어울리는 차로 달려요.' : null })),
     el('footer', { className: 'bar' }, el('p', { id: 'status', textContent: status }),
       r.mode !== 'practice' && el('button', { id: 'mic2', className: micOn() ? 'line on' : 'line', 'aria-pressed': String(micOn()), textContent: micOn() ? '마이크 끄기' : '마이크 켜기', onclick: toggleMic }),
+      r.mode !== 'practice' && el('button', { id: 'listen', className: settings.listen ? 'line on' : 'line', 'aria-pressed': String(!!settings.listen), textContent: settings.listen ? '듣기 끄기' : '팀 음성 듣기', onclick: () => setListen(!settings.listen) }),
       r.members.length > 1 && el('button', { id: 'ready', className: `switch ${me.ready ? 'on' : ''}`, role: 'switch', 'aria-checked': String(me.ready), disabled: !me.roles.length, textContent: me.ready ? '준비 완료' : '준비', onclick: () => send({ t: 'ready', v: !me.ready }) }),
       host && custom && r.mode === 'coop' && r.canStart && el('button', { id: 'teamq', textContent: '이 팀으로 대전 찾기', onclick: async () => { if (await ask(`이 팀으로 ${modeName(r.gameMode, 'versus')} 상대를 찾을까요?`, `이 방은 닫히고 ${per}명이 함께 대기열로 가요. 역할은 그대로예요.`, '찾기')) send({ t: 'queue', mode: 'versus' }); } }),
       host && custom && el('button', { id: 'start', className: 'startrace', disabled: !r.canStart, textContent: '출발', onclick: () => send({ t: 'start' }) })));

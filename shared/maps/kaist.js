@@ -14,7 +14,7 @@ const near = (pts, closed) => (e, n) => {
 const m = near(MAIN, true), o = near(OREUM), c = near(CHANGUI);
 
 export default {
-  mapId: 'kaist', version: 3, name: 'KAIST CAMPUS', difficulty: '초급', level: 1, estimate: '2분 ~ 3분 30초', medals: [145, 190, 260],
+  mapId: 'kaist', version: 4, name: 'KAIST CAMPUS', difficulty: '초급', level: 1, estimate: '2분 ~ 3분 30초', medals: [145, 190, 260],
   description: 'KAIST 대전 본원의 실제 도로망을 달리는 캠퍼스 일주. 정문에서 출발해 카이북로와 학사길을 돌아옵니다.',
   features: ['실제 도로와 건물 위치', '거위 떼 횡단', '창의길 · 오름길 지름길'],
   attribution: '도로·건물 데이터 © OpenStreetMap contributors (ODbL)',

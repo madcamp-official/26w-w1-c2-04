@@ -4,9 +4,10 @@ import { CALLS } from '/shared/calls.js';
 import { createScene } from '../scene.js';
 import { createBooth } from '../booth.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
-import { ambience, engine, fx, hush, rolling } from '../audio.js';
+import { reset as resetStage, stage } from './stage.js';
+import { ambience, engine, fx, hush, passing, rolling, torrent } from '../audio.js';
 import { bgm } from '../bgm.js';
-import { mixer } from './mixer.js';
+import { mixer, voiceBox } from './mixer.js';
 import * as effects from './effects.js';
 import { blockersOf } from '/shared/missions.js';
 import { DAMAGE } from '/shared/events.js';
@@ -69,12 +70,13 @@ function buildLine(vs) {
   $('line').replaceChildren(...track.checkpoints.map(c => { const i = el('i', { className: 'cp' }); i.style.left = `${(c.s - a) / L * 100}%`; return i; }), ...(vs ? [el('b', { className: `car t${1 - info.team}`, id: 'rivalCar' })] : []), el('b', { className: `car ${vs ? `t${info.team}` : 'own'}`, id: 'myCar' }));
 }
 /** 접속한 팀원과 빈 역할 */
-let offNames = '';
+let offNames = '', voiceKey = '';
 export function crew() {
   if (!info || !S.room) return;
   const crewmates = S.room.members.filter(m => S.room.teams === 1 || m.team === info.team);
   $('crew').replaceChildren(...crewmates.filter(m => m.id !== S.user.id).map(m => el('span', { className: `mate ${m.online ? '' : 'off'}`, title: m.nickname }, avatar(m.avatar), el('b', { textContent: m.nickname }), el('small', { textContent: !m.online ? '끊김' : m.roles.map(r => ROLES[r].name).join(', ') }), el('i', { className: `mic ${voiceState(m)}`, 'data-mic': m.id, role: 'img', 'aria-label': VOICE[voiceState(m)], title: VOICE[voiceState(m)] }))));
-  $('mic').classList.toggle('on', micOn()); $('mic').setAttribute('aria-pressed', String(micOn())); txt($('mic').firstChild, micOn() ? '마이크 켜짐 ' : '마이크 꺼짐 ');
+  const ids = crewmates.map(m => `${m.id}${m.nickname}`).join() + settings.listen + settings.ptt; if (ids !== voiceKey) { voiceKey = ids; $('voicebox').replaceChildren(voiceBox()); }
+  $('mic').classList.toggle('on', micOn()); $('mic').setAttribute('aria-pressed', String(micOn())); txt($('mic').firstChild, !micOn() ? '마이크 꺼짐 ' : settings.ptt ? '누르고 말하기 ' : '마이크 켜짐 ');
   const off = crewmates.filter(m => !m.online).map(m => m.nickname).join(', ');
   if (off && off !== offNames) toast(`${off} 님의 연결이 끊겼어요. 돌아오기를 기다려요.`, 3500); offNames = off;
   const held = crewmates.flatMap(m => m.roles); spare = team().roles.filter(r => !held.includes(r));
@@ -107,8 +109,8 @@ function event(e) {
   if (e === 'mission') blocked = true; if (e === 'solve') blocked = false;
   if (e === 'go') { txt($('big'), 'GO'); setTimeout(() => txt($('big'), ''), 900); }
   if (e === 'finish') return curtain(true);
-  const k = { crash: 1, wall: 0.5, blast: 1.3, avalanche: 1.1, rock: 1, robot: 0.5, fruit: 0.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
-  if (e === 'blast') { const s = last; if (s && 'x' in s) scene?.blast(s.x, s.y ?? 0, s.z); }
+  const k = { crash: 1, wall: 0.5, avalanche: 1.1, rock: 1, robot: 0.5, fruit: 0.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
+  const chip = { wall: 'wall', crash: 'metal', avalanche: 'snow', rock: 'rock' }[e]; if (chip && last && 'x' in last) scene?.chips({ ...last, side: /l$/i.test(last.dents ?? '') ? 1 : -1 }, chip);
 }
 /** 완주 시네마틱: 계기판이 걷히고 결승선에서 카메라가 차를 따라간다 */
 function curtain(on) {
@@ -215,7 +217,7 @@ const helpOf = t => (t === 'code' && info.gameMode === 'SOLO' ? '아래에 적�
 const needle = () => { const p = (performance.now() / 1500) % 2; return p < 1 ? p : 2 - p; };
 const act = v => send({ t: 'act', v });
 const key = (label, v, cls = '') => el('button', { type: 'button', textContent: label, className: cls, onpointerdown: e => { e.preventDefault(); act(typeof v === 'function' ? v() : v); } });
-let mKey = '', ink = {};
+let mKey = '';
 /** 맞으면 ✓가 튀어 오르고, 틀리면 ✕가 흔들린다. 색을 구분하기 어려워도 모양과 움직임으로 알 수 있다 */
 function stamp(ok) { const e = $('mMark'); txt(e, ok ? '✓' : '✕'); e.className = ''; void e.offsetWidth; e.className = ok ? 'ok' : 'bad'; }
 function mission(m) {
@@ -224,37 +226,30 @@ function mission(m) {
   txt($('mDist'), `${m.dist} m`); $('mission').classList.toggle('lock', m.lock);
   const fresh = `${m.i}${m.q ?? ''}${m.wires ?? ''}`;
   if (mKey !== fresh) {
-    const st = getComputedStyle($('mission')); ink = Object.fromEntries(['well', 'line', 'wave', 'ok'].map(k => [k, st.getPropertyValue(`--m-${k}`).trim()]));
-    mKey = fresh; $('mission').dataset.type = m.type; txt($('mTitle'), blocks[m.i].title); txt($('mHelp'), blocks[m.i].help ?? helpOf(m.type));
+    mKey = fresh; resetStage(); $('mission').dataset.type = m.type; txt($('mTitle'), blocks[m.i].title); txt($('mHelp'), blocks[m.i].help ?? helpOf(m.type));
     const seq = n => el('div', { className: 'seq' }, Array.from({ length: n }, () => el('i')));
     const pad = (c, ...k) => el('div', { className: `pad ${c}` }, k);
     $('mBody').replaceChildren(...{
-      horn: () => [el('div', { className: 'gauge' }, el('i')), key('빵! (스페이스)', 1, 'wide')],
-      timing: () => [el('div', { className: 'gauge' }, el('i'), el('b')), seq(m.goal), key('지금! (스페이스)', needle, 'wide')],
+      horn: () => [el('canvas', { className: 'stage', width: 920, height: 250 }), key('빵! (스페이스)', 1, 'wide')],
+      timing: () => [el('canvas', { className: 'stage', width: 920, height: 250 }), seq(m.goal), key('지금! (스페이스)', needle, 'wide')],
       arrows: () => [seq(m.seq?.length), pad('', ...'LUDR'.split('').map(k => key(ARROW[k], k)))],
       memory: () => [seq(m.goal), pad('sig', ...[0, 1, 2, 3].map(k => key(k + 1, k)))],
       code: () => [seq(4), pad('ten', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(k => key(k, k)))],
       quiz: () => [el('p', { className: 'ask', textContent: m.q }), el('div', { className: 'opts' }, m.opts.map((o, k) => { const b = key('', k); b.append(el('kbd', { textContent: k + 1 }), ` ${o}`); return b; })), seq(m.goal)],
       wires: () => [el('ol', { className: 'order' }, m.order.map(c => el('li', { style: `--w:${WIRE[c][0]}`, textContent: WIRE[c][1] }))), el('div', { className: 'wires' }, m.wires.map((c, k) => { const b = key('', k); b.style.setProperty('--w', WIRE[c][0]); b.setAttribute('aria-label', `${k + 1}번 ${WIRE[c][1]} 전선`); b.append(el('i'), el('small', { textContent: WIRE[c][1] }), el('kbd', { textContent: k + 1 })); return b; }))],
       whack: () => [el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad hit' }, [0, 1, 2, 3, 4, 5].map(k => key(k + 1, k)))],
-      tune: () => [el('canvas', { className: 'scope', width: 420, height: 92 }), el('div', { className: 'band' }, el('i')), el('div', { className: 'pad' }, key('◀', 'L'), key('맞추기 (스페이스)', 'U'), key('▶', 'R')), seq(m.goal)],
-      balance: () => [el('div', { className: 'level2' }, el('b'), el('i')), el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad' }, key('◀ 왼쪽', 'L'), key('오른쪽 ▶', 'R'))],
+      tune: () => [el('canvas', { className: 'stage', width: 920, height: 250 }), el('div', { className: 'band' }, el('i')), el('div', { className: 'pad' }, key('◀', 'L'), key('맞추기 (스페이스)', 'U'), key('▶', 'R')), seq(m.goal)],
+      balance: () => [el('canvas', { className: 'stage', width: 920, height: 250 }), el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad' }, key('◀ 왼쪽', 'L'), key('오른쪽 ▶', 'R'))],
     }[m.type]());
   }
   const B = $('mBody'); const bar = B.querySelector('.gauge i');
-  if (m.type === 'horn' || m.type === 'whack') bar.style.width = `${m.n / m.goal * 100}%`;
+  if (m.type === 'whack') bar.style.width = `${m.n / m.goal * 100}%`;
   if (m.type === 'whack') [...B.querySelector('.hit').children].forEach((b, i) => b.classList.toggle('lit', i === m.cell));
   if (m.type === 'wires') { const cut = m.order.slice(0, m.n); [...B.querySelector('.wires').children].forEach((b, i) => b.classList.toggle('cut', cut.includes(m.wires[i]))); [...B.querySelector('.order').children].forEach((l, i) => { l.className = i < m.n ? 'done' : i === m.n ? 'now' : ''; }); }
-  if (m.type === 'tune') { B.querySelector('.band i').style.left = `${m.pos * 100}%`; B.querySelector('.band').classList.toggle('ok', !!m.ok); scope(B.querySelector('.scope'), m); }
-  if (m.type === 'balance') { bar.style.width = `${m.n * 100}%`; const z = B.querySelector('.level2'); z.style.setProperty('--z', m.zone); z.querySelector('i').style.left = `${50 + m.x * 50}%`; z.classList.toggle('ok', Math.abs(m.x) < m.zone); }
-  if (m.type === 'timing') { bar.style.left = `${(m.zone - m.width / 2) * 100}%`; bar.style.width = `${m.width * 100}%`; }
+  if (m.type === 'tune') { B.querySelector('.band i').style.left = `${m.pos * 100}%`; B.querySelector('.band').classList.toggle('ok', !!m.ok); }
+  if (m.type === 'balance') { bar.style.width = `${m.n * 100}%`; }
   B.querySelectorAll('.seq i').forEach((e, i) => { txt(e, m.type === 'arrows' ? ARROW[m.seq[i]] : i < m.n ? '✓' : m.type === 'code' ? '?' : ''); e.className = i < m.n ? 'done' : i === m.n && !m.showing ? 'now' : ''; });
   if (m.type === 'memory') { const p = B.querySelector('.pad'); p.classList.toggle('ready', !m.showing); [...p.children].forEach((b, i) => b.classList.toggle('lit', m.lit === i)); }
-}
-
-function scope(cv, m) { // 잡음 속에 묻힌 파형이 가까워질수록 또렷해진다
-  const c = cv.getContext('2d'), W = cv.width, H = cv.height, t = performance.now() / 1000, k = m.sig; c.fillStyle = ink.well; c.fillRect(0, 0, W, H); c.strokeStyle = ink.line; c.lineWidth = 1; c.beginPath(); for (let x = 0; x <= W; x += 30) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 1; y < H; y += 30) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
-  c.strokeStyle = m.ok ? ink.ok : ink.wave; c.lineWidth = 2.5; c.beginPath(); for (let x = 0; x <= W; x += 3) c.lineTo(x, H / 2 + Math.sin(x * 0.07 + t * 9) * H * 0.38 * k * k + (Math.random() - 0.5) * H * 0.75 * (1 - k)); c.stroke();
 }
 
 // ---------- 입력 ----------
@@ -272,7 +267,7 @@ addEventListener('keydown', e => {
   down.add(c);
   if ($('game').classList.contains('cine')) return;
   if (c === 'KeyM') return mute();
-  if (c === 'KeyV') return $('mic').click();
+  if (c === 'KeyV') { if (!settings.ptt || !micOn()) $('mic').click(); return; } // 눌러서 말하기는 voice/client.js가 받는다
   if (has('drive') && /^Shift/.test(c)) return send({ t: 'boost' });
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(c)?.[1], m = has('nav') ? last?.m : null;
   if (digit && !(m && ['memory', 'code', 'quiz', 'wires', 'whack'].includes(m.type))) { $('calls').children[digit - 1]?.click(); return; }
@@ -303,7 +298,7 @@ $('mic').onclick = e => { toggleMic(); e.currentTarget.blur(); };
 $('resetBtn').onclick = e => { send({ t: 'reset' }); e.currentTarget.blur(); };
 $('camBtn').onclick = e => { scene?.toggleCam(); e.currentTarget.blur(); };
 function mute() { $('mute').click(); }
-$('mixbox').replaceChildren(mixer({ mute: true })); $('sound').onclick = e => { $('mixbox').hidden = !$('mixbox').hidden; $('sound').setAttribute('aria-expanded', String(!$('mixbox').hidden)); e.currentTarget.blur(); };
+$('mixbox').replaceChildren(mixer({ mute: true }), el('div', { id: 'voicebox' })); $('sound').onclick = e => { $('mixbox').hidden = !$('mixbox').hidden; $('sound').setAttribute('aria-expanded', String(!$('mixbox').hidden)); e.currentTarget.blur(); };
 addEventListener('pointerdown', e => { if (!$('mixbox').hidden && !e.target.closest('#mixbox,#sound')) { $('mixbox').hidden = true; $('sound').setAttribute('aria-expanded', 'false'); } });
 // 화면을 끌면 시점이 돌고, 휠로 거리를 바꾼다. 두 번 누르면 처음 시점으로 돌아온다
 for (const box of [$('canvas'), $('boothCanvas')]) {
@@ -391,7 +386,7 @@ function pose(run, t) {
 }
 /** 남겨 둔 기록으로 그때의 이벤트와 차량 상태를 되살린다 */
 function hazardAt(run, past, t) {
-  const hp = past.findLast(e => /^hp\d/.test(e.type)), k = past.findLastIndex(e => /^ev\d/.test(e.type)), out = { dmg: hp ? +hp.type.slice(2) : 0 }; if (k < 0) return out;
+  const dents = past.reduce((d, e) => (!e.type.startsWith('dn') ? d : e.type === 'dn-' ? d.slice(Math.ceil(d.length / 2)) : (d + e.type[2]).slice(-12)), ''), hp = past.findLast(e => /^hp\d/.test(e.type)), k = past.findLastIndex(e => /^ev\d/.test(e.type)), out = { dents, dmg: hp ? +hp.type.slice(2) : 0 }; if (k < 0) return out;
   const i = +past[k].type.slice(2), e = run.hazards?.[i]; if (e && t - past[k].t < 30) out.hz = { ...e, i, t: t - past[k].t, mask: past.slice(k).reduce((m, x) => (/^hit\d/.test(x.type) ? m | 1 << +x.type.slice(3) : m), 0) }; return out;
 }
 function playReplay(dt) {
@@ -410,7 +405,7 @@ function sample(now) {
   while (i > 0 && snaps[i].T > T) i--;
   const a = snaps[i], b = snaps[i + 1];
   if (!b || !('x' in a) || !('x' in b)) return a;
-  const f = Math.max(0, Math.min(1, (T - a.T) / (b.T - a.T || 1))), mix = (p, q) => { const o = { ...q, h: p.h + wrap(q.h - p.h) * f }, jump = Math.hypot(q.x - p.x, q.z - p.z) > 12; for (const k of ['x', 'y', 'z', 'v', 'steer', 'grade', 'time']) if (k in q && k in p) o[k] = jump ? q[k] : p[k] + (q[k] - p[k]) * f; return o; };
+  const f = Math.max(0, Math.min(1, (T - a.T) / (b.T - a.T || 1))), mix = (p, q) => { const o = { ...q, h: p.h + wrap(q.h - p.h) * f }, jump = Math.hypot(q.x - p.x, q.z - p.z) > 12; for (const k of ['x', 'y', 'z', 'v', 'steer', 'grade', 'time', 'lat', 'slide']) if (k in q && k in p) o[k] = jump ? q[k] : p[k] + (q[k] - p[k]) * f; return o; };
   const s = mix(a, b); if (a.rival?.x !== undefined && b.rival?.x !== undefined) s.rival = mix(a.rival, b.rival);
   if (a.hz && b.hz?.i === a.hz.i) s.hz = { ...b.hz, t: a.hz.t + (b.hz.t - a.hz.t) * f }; return s;
 }
@@ -421,13 +416,13 @@ let prev = performance.now(), gripT = 1, micT = 0;
   if (!playing || document.body.dataset.screen !== 'game') return;
   if (replay) return scene && playReplay(dt);
   inputs(dt, now);
-  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, ghostCar: info.ghostCar, otherCar: info.cars?.[1 - info.team], other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); } }
-  if (last) effects.paint(dt, last.phase === 'race' && last.boost > 0 ? 1 : 0);
+  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, ghostCar: info.ghostCar, otherCar: info.cars?.[1 - info.team], other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); torrent(scene.falls()); passing(last.phase === 'race' ? last.kmh ?? 0 : 0, dt); } }
+  if (last) effects.paint(dt, last.phase === 'race' && last.boost > 0 ? 1 : 0, last.phase === 'race' && scene ? Math.max(0, Math.min(1, ((last.kmh ?? 0) - 75) / 110)) : 0);
   if (booth && last) {
     if (mapped() && 'x' in last) pedalMap(last, dt); if (last.ground) { effects.wheels(last.ground, last.kmh ?? 0, dt, false, booth.kind === 'wheel'); rolling(last.ground, last.kmh ?? 0, !!last.drift); } ambience(track.id, 0, 0);
     booth.render(last, { steer: wheel, thr: drives() ? +(sentPedal[0] ?? 0) : undefined, brk: drives() ? +(sentPedal[1] ?? 0) : undefined }, dt);
     if (steers() && (gripT += dt) > 0.5) { gripT = 0; const g = booth.grip(); if (g) Object.assign($('grip').style, { left: `${g.x - g.r}px`, top: `${g.y - g.r}px`, width: `${g.r * 2}px`, height: `${g.r * 2}px` }); }
   }
   if ((micT += dt) > 0.25) { micT = 0; for (const e of $('crew').querySelectorAll('[data-mic]')) { const m = S.room?.members.find(x => x.id === +e.dataset.mic), k = m ? voiceState(m) : 'off'; if (e.className !== `mic ${k}`) { e.className = `mic ${k}`; e.title = VOICE[k]; e.setAttribute('aria-label', VOICE[k]); } } }
-  const n = $('mBody').querySelector('.gauge b'); if (n) n.style.left = `${needle() * 100}%`;
+  if (!replay && last?.m) stage($('mBody').querySelector('.stage'), track.id, last.m, needle());
 })(prev);

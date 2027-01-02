@@ -1,5 +1,5 @@
 export default {
-  mapId: 'wasteland', version: 3, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 ~ 3분 30초', medals: [150, 200, 270],
+  mapId: 'wasteland', version: 4, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 ~ 3분 30초', medals: [150, 200, 270],
   description: '문명이 끝난 붉은 협곡. 끊긴 폐도로와 모래밭을 지나 바위산 너머 전초기지까지 달립니다.',
   features: ['협곡 점프 지름길', '모래밭 미끄러짐', '폐허 골목'],
   vehicleType: 'buggy', vehicleColor: '#c8551f',
@@ -31,14 +31,14 @@ export default {
     { type: 'tune', p: 8.06, skin: 'jammer', title: '교란 전파 탑이 길을 잠갔다' },
     { type: 'arrows', p: 10.8, skin: 'scrap', title: '고철 더미가 무너졌다' },
     { type: 'memory', p: 20.6, skin: 'laser', title: '버려진 경비 레이저가 살아 있다' },
-    { type: 'wires', p: 31.9, skin: 'bomb', title: '약탈자가 폭발물을 깔아 두었다' },
+    { type: 'wires', p: 31.9, skin: 'fence', title: '약탈자가 전기 철조망을 쳐 두었다' },
     { type: 'code', p: 35.6, skin: 'bunker', title: '전초기지 철문이 잠겨 있다' },
   ],
   obstacles: [
-    ['barrel', 2.5, -2], ['barrel', 2.55, -3.6], ['rock', 3.5, 3], ['tyres', 6.6, -3.2], ['mine', 9.6, 0],
-    ['rock', 11.7, -3], ['tyres', 15.6, -2.6], ['rock', 16.6, 2.6], ['mine', 18.4, 3.3], ['tyres', 21.8, -2], 
-    ['rock', 26.6, -3.2], ['mine', 28.4, 1.5], ['rock', 29.6, 3], ['tyres', 32.8, -3.4], ['rock', 34.3, 2.8], ['barrel', 36.8, -2],
-    ['barrel', 2.7, 2, 'canyon'], ['barrel', 2.3, -1.9, 'ruins'], ['mine', 3.4, 1.9, 'ruins'],
+    ['barrel', 2.5, -2], ['barrel', 2.55, -3.6], ['rock', 3.5, 3], ['tyres', 6.6, -3.2],
+    ['rock', 11.7, -3], ['tyres', 15.6, -2.6], ['rock', 16.6, 2.6], ['tyres', 21.8, -2],
+    ['rock', 26.6, -3.2], ['rock', 29.6, 3], ['tyres', 32.8, -3.4], ['rock', 34.3, 2.8], ['barrel', 36.8, -2],
+    ['barrel', 2.7, 2, 'canyon'], ['barrel', 2.3, -1.9, 'ruins'],
   ],
   decorativeObjects: {
     scatter: [

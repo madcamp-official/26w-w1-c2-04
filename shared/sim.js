@@ -16,9 +16,9 @@ const HORN_GOAL = 14, TIMING_GOAL = 3, ZONE = 0.2, LOCK = 0.7;
 const QUIZ_GOAL = 3, WHACK_GOAL = 6, WHACK_TIME = 1.6, TUNE_GOAL = 2, TUNE_STEP = 0.035, TUNE_OK = 0.03, HOLD_GOAL = 2.5, HOLD_ZONE = 0.34;
 const RESET_PENALTY = 3;
 // 드리프트와 부스터. 드리프트는 핸들, 가속은 페달, 부스터는 도로가 보이는 네비게이터가 맡는다
-// yaw: 일반 조향보다 몇 배 빨리 도는가, slip: 유지되는 미끄럼각, max: 넘지 않는 미끄럼각, kick: 처음 뒤가 빠지는 세기,
-// counter: 반대로 꺾을 때 노면이 잡는 배율, settle: 손을 뗀 뒤 자세를 잡는 시간, bite: 그때 노면이 잡는 세기
-export const DRIFT = { enter: 8, exit: 6, steer: 0.15, yaw: 1.75, slip: 0.7, max: 0.95, kick: 1.3, counter: 3.6, settle: 0.35, bite: 14, charge: 0.5, keep: 0.85 };
+// yaw: 일반 조향보다 몇 배 빨리 도는가, slip: 유지되는 미끄럼각, max: 넘지 않는 미끄럼각, kick: 뒤가 빠지는 동안 더해지는 세기,
+// counter: 반대로 꺾을 때 노면이 잡는 배율, in/out: 미끄러짐이 차오르고 가라앉는 시간(초), calm: 미끄러지는 동안 회전이 목표를 따라가는 빠르기
+export const DRIFT = { enter: 8, exit: 6, steer: 0.15, yaw: 1.75, slip: 0.7, max: 0.95, kick: 0.55, counter: 3.2, in: 0.3, out: 0.55, calm: 11, charge: 0.5, keep: 0.9 };
 export const BOOST = { max: 2, time: 2.2, acc: 13, top: 1.3 };
 const GRAVITY = 10;        // 점프가 시원하도록 체공 시간을 넉넉히 둔 값
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -46,7 +46,7 @@ export class Game {
       x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
       path, s, d, prog: s, spot: p, cp: 0, lastRoadY: p.y,
       input: { steer: 0, thr: 0, brk: 0, drift: false }, steer: 0, thr: 0, brk: 0,
-      gear: 1, rpm: 0.15, shiftT: 0, drift: 0, driftT: 0, settleT: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
+      gear: 1, rpm: 0.15, shiftT: 0, drift: 0, driftT: 0, settleT: 0, slide: 0, spin: 0, way: 1, dents: '', gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
       phase: 'countdown', cd: 3, time: 0,
       solved: this.blockers.map(() => false), hit: track.obstacles.map(() => false),
       gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
@@ -65,6 +65,9 @@ export class Game {
     if (n > 0) this.stats.damage += Math.round(v - this.damage);
     this.damage = v; this.note(`hp${Math.round(v)}`);
   }
+  /** 부딪힌 자리를 남긴다. F 앞, E 앞 왼쪽, G 앞 오른쪽, L 왼쪽, R 오른쪽, B 뒤. 작은 글자는 살짝 긁힌 것이다. 고치면 절반이 펴진다 */
+  mark(c, big = true) { if (this.shieldT > 0) return; c = big ? c : c.toLowerCase(); this.dents = (this.dents + c).slice(-12); this.note(`dn${c}`); }
+  mend() { if (!this.dents) return; this.dents = this.dents.slice(Math.ceil(this.dents.length / 2)); this.note('dn-'); }
   /** 세게 부딪힌 만큼만 쌓인다. 살짝 긁히거나 벽에 붙어 달리는 동안 거듭 쌓이지 않는다 */
   bump(impact) { if (impact < DAMAGE.big || this.bumpT > 0) return; this.bumpT = 1; this.hurt(Math.min(22, impact * 0.9)); }
   /** 반 넘게 부서진 차는 최고 속도가 조금 낮다 */
@@ -91,12 +94,12 @@ export class Game {
   stepDrift(dt) {
     const on = this.input.drift && !this.air && this.hold <= 0;
     if (!this.drift) {
-      if (on && this.settleT <= 0 && this.v > DRIFT.enter && Math.abs(this.steer) > DRIFT.steer) { this.drift = Math.sign(this.steer); this.driftT = 0; this.stats.drift++; this.emit('drift'); }
+      if (on && this.v > DRIFT.enter && Math.abs(this.steer) > DRIFT.steer) { this.drift = this.way = Math.sign(this.steer); this.driftT = 0; this.stats.drift++; this.emit('drift'); }
       return;
     }
     this.driftT += dt;
     // 손을 떼거나, 반대로 꺾어 차가 다 펴지면 끝난다. 그대로 누르고 있으면 반대쪽 드리프트로 이어진다
-    if (!on || this.v < DRIFT.exit || (this.steer * this.drift < -0.3 && this.slip < 0.04)) { this.drift = 0; this.settleT = DRIFT.settle; return; }
+    if (!on || this.v < DRIFT.exit || (this.steer * this.drift < -0.3 && this.slip < 0.04)) { this.drift = 0; return; }
     if (this.boosts >= BOOST.max) { this.gauge = 0; return; }
     this.gauge += DRIFT.charge * this.physics.charge * clamp(Math.abs(this.lat) / 4, 0, 1) * (this.offRoad ? 0.4 : 1) * dt;
     if (this.gauge >= 1) { this.gauge = 0; this.boosts++; this.emit('charged'); }
@@ -141,7 +144,7 @@ export class Game {
 
   place(path, s, event) {
     const p = this.track.at(path, s);
-    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false, gear: 1, drift: 0, settleT: 0, boostT: 0 });
+    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false, gear: 1, drift: 0, slide: 0, spin: 0, boostT: 0 });
     this.prog = this.track.progOf(path, s);
     this.hold = RESET_PENALTY;   // 시간을 더하는 대신 실제로 멈춰 세운다. 기록과 결승 통과 순서가 어긋나지 않는다
     this.stats[event]++;
@@ -159,14 +162,15 @@ export class Game {
       this.emit('go');
     }
     this.time += dt;
-    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
+    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.physics.steer / (1 + (this.drift ? 0.6 : (this.v / CALM) ** 2))); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
+    this.slide = this.air ? this.slide : clamp(this.slide + (this.drift ? dt / DRIFT.in : -dt / DRIFT.out), 0, 1); // 미끄러짐은 켜지고 꺼지지 않고 차오르고 가라앉는다
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
-    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT', 'bumpT', 'shieldT', 'inkT']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'bumpT', 'shieldT', 'inkT']) this[k] = Math.max(0, this[k] - dt);
 
     if (this.damage >= DAMAGE.max && !this.air && !this.fixing) { // 탈락은 없다. 그 자리에서 잠깐 고치고 다시 달린다
-      Object.assign(this, { fixing: true, hold: Math.max(this.hold, DAMAGE.repair), lat: 0, drift: 0, settleT: 0, boostT: 0, gear: 1 }); this.stats.repair++; this.emit('broken');
-    } else if (this.fixing && this.hold <= 0) { this.fixing = false; this.hurt(DAMAGE.after - DAMAGE.max); this.emit('fixed'); }
+      Object.assign(this, { fixing: true, hold: Math.max(this.hold, DAMAGE.repair), lat: 0, drift: 0, slide: 0, spin: 0, boostT: 0, gear: 1 }); this.stats.repair++; this.emit('broken');
+    } else if (this.fixing && this.hold <= 0) { this.fixing = false; this.hurt(DAMAGE.after - DAMAGE.max); this.mend(); this.emit('fixed'); }
 
     if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else { this.autoGear(dt); this.stepDrift(dt); this.drive(dt); }
     this.collide();
@@ -215,17 +219,18 @@ export class Game {
       this.v -= Math.sign(this.v) * Math.min(av, resist);
     }
     const grip = this.oilT > 0 ? 3 : (off ? Math.min(phy.offroadGrip, phy.grip * sf.g) : phy.grip * sf.g) * GRIP;
-    const speed = Math.abs(this.v), pace = this.drift ? Math.hypot(this.v, this.lat) : speed; // 옆으로 흐르는 속도까지 쳐야 미끄러지는 동안 제자리에서 돌지 않는다
+    const speed = Math.abs(this.v), k = this.slide * this.slide * (3 - 2 * this.slide), pace = speed + (Math.hypot(this.v, this.lat) - speed) * k; // 옆으로 흐르는 속도까지 쳐야 미끄러지는 동안 제자리에서 돌지 않는다
     const yaw = (pace < 0.01 ? 0 : Math.min(pace * YAW, grip / pace)) * (this.air ? 0.2 : 1);
-    // 드리프트: 누른 순간 뒤가 확 빠지고, 정해진 미끄럼각을 지키며 돈다. 반대로 꺾으면 펴진다
+    // 드리프트: 뒤가 스르르 흘러 정해진 미끄럼각에 닿고, 그 각을 지키며 돈다. 반대로 꺾으면 펴진다. k가 0에서 1로 차오르는 동안 보통 주행과 섞인다
     let wheel = this.steer, bite = phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1);
     if (this.drift) {
       const into = clamp(0.35 + this.steer * this.drift * 0.75, -1, 1), room = clamp((DRIFT.max - this.slip) / 0.25, 0, 1);
-      wheel = this.drift * (into > 0 ? into * room * (1 + DRIFT.kick * Math.exp(-this.driftT / 0.14)) : into) * DRIFT.yaw;
+      wheel += (this.drift * (into > 0 ? into * room * (1 + DRIFT.kick * Math.sin(k * Math.PI)) : into) * DRIFT.yaw - wheel) * k;
       // 이 세기로 잡으면 끝까지 꺾었을 때 미끄럼각이 slip에서 멈춘다. 그만큼 진행 방향이 함께 돌아 회전 반경이 준다
-      bite = yaw * DRIFT.yaw / (Math.sin(DRIFT.slip) * Math.cos(DRIFT.slip)) * (into < 0 ? DRIFT.counter : 1);
-    } else if (this.settleT > 0 && this.oilT <= 0) bite = Math.max(bite, DRIFT.bite);
-    const turn = wheel * Math.sign(this.v) * yaw * dt;
+      bite += (yaw * DRIFT.yaw / (Math.sin(DRIFT.slip) * Math.cos(DRIFT.slip)) * (1 + (DRIFT.counter - 1) * clamp(-into * 2, 0, 1)) - bite) * k;
+    } else if (k > 0 && this.oilT <= 0) bite += (yaw * 5 - bite) * k * 0.8; // 손을 떼면 노면이 서서히 다시 잡는다
+    const want = wheel * Math.sign(this.v) * yaw; this.spin = k > 0 ? this.spin + (want - this.spin) * (1 - Math.exp(-dt * (DRIFT.calm + (1 - k) * 50))) : want;
+    const turn = this.spin * dt;
     this.h = wrap(this.h - turn);
     if (phy.bite) {
       // 차체는 돌았지만 속도 벡터는 그대로다. 옆 방향 성분은 노면이 잡아 줄 때까지 남는다
@@ -233,7 +238,7 @@ export class Game {
       this.v = v * c + this.lat * s;
       this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-bite * dt));
       // 미끄러지며 잃는 속도의 일부는 앞으로 돌려줘, 드리프트가 손해만 되지 않게 한다
-      if (this.drift || this.settleT > 0) this.v += (Math.hypot(v, before) - Math.hypot(this.v, this.lat)) * DRIFT.keep;
+      if (k > 0) this.v += (Math.hypot(v, before) - Math.hypot(this.v, this.lat)) * DRIFT.keep * k;
     }
     const sh = Math.sin(this.h), ch = Math.cos(this.h);
     this.x += (sh * this.v - ch * this.lat) * dt;
@@ -309,7 +314,7 @@ export class Game {
       // 도로 방향으로 차체를 눕히고, 벽에 부딪힌 성분만큼 속도를 잃는다
       const fwd = Math.cos(this.h - p.h) >= 0 ? p.h : p.h + Math.PI;
       const diff = wrap(fwd - this.h), impact = Math.max(Math.abs(Math.sin(diff) * this.v), Math.abs(this.lat));
-      if (impact > 3) { this.stats.crash++; this.emit('wall'); this.bump(impact); this.v *= 1 - 0.45 * phy.impact; }
+      if (impact > 3) { this.stats.crash++; this.emit('wall'); this.mark(Math.sign(over) * Math.cos(this.h - p.h) > 0 ? 'R' : 'L', impact > DAMAGE.big); this.bump(impact); this.v *= 1 - 0.45 * phy.impact; }
       this.h = wrap(this.h + diff * 0.12);
       this.lat = 0;
       this.locate();
@@ -320,7 +325,7 @@ export class Game {
       if (over > 0) {
         this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
         const into = this.v * Math.cos(this.h - p.h);
-        if (into > 3) { this.stats.crash++; this.emit('crash'); this.bump(into); }
+        if (into > 3) { this.stats.crash++; this.emit('crash'); this.mark('F', into > DAMAGE.big); this.bump(into); }
         if (into > 0) this.v *= -0.25;
         this.lat = 0;
         this.locate();
@@ -330,7 +335,7 @@ export class Game {
       const over = this.s - (t.gateAt(this.path) - 3);
       if (over > 0 && over < 6) {
         this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
-        const into = this.v * Math.cos(this.h - p.h); if (into > 3) { this.stats.crash++; this.emit('crash'); this.bump(into); }
+        const into = this.v * Math.cos(this.h - p.h); if (into > 3) { this.stats.crash++; this.emit('crash'); this.mark('F', into > DAMAGE.big); this.bump(into); }
         this.v *= -0.25; this.lat = 0;
         this.locate();
       }
@@ -341,7 +346,8 @@ export class Game {
       this.hit[j] = true;
       if (o.fx === 'oil') { this.oilT = 1.3; this.emit('oil'); return; }
       this.v *= 1 - (1 - o.keep) * phy.impact;
-      if (o.fx === 'crash' || o.fx === 'blast') { this.stats.crash++; this.hurt(o.fx === 'blast' ? 22 : 12); }
+      this.mark(o.d - this.d > 0.6 ? 'G' : o.d - this.d < -0.6 ? 'E' : 'F', o.fx === 'crash');
+      if (o.fx === 'crash') { this.stats.crash++; this.hurt(12); }
       this.emit(o.fx);
     });
   }
@@ -360,7 +366,7 @@ export class Game {
     this.item = null;
     if (it === 'shield') this.shieldT = ITEM.shield;
     if (it === 'boost') this.boosts++;
-    if (it === 'repair') this.hurt(-ITEM.heal);
+    if (it === 'repair') { this.hurt(-ITEM.heal); this.mend(); }
     if (it === 'sweep') this.track.obstacles.forEach((o, j) => { const a = o.s - this.s; if (!this.hit[j] && o.path === this.path && a > -2 && a < ITEM.sweep) this.hit[j] = 2; }); // 2: 부딪힌 것이 아니라 치운 것
     if (it === 'hint') this.hinted = true;
     this.emit(`use${it}`); return true;
@@ -383,7 +389,7 @@ export class Game {
     if (this.path === 0 && this.hold <= 0 && !this.air) {
       const k = touching(e, h.t, h.mask, this.s, this.d, this.track.main);
       if (k >= 0) {
-        h.mask |= 1 << k; this.note(`hit${k}`); this.emit(e.type);
+        h.mask |= 1 << k; this.note(`hit${k}`); this.emit(e.type); if (e.type !== 'fruit') this.mark(e.type === 'avalanche' ? (e.side * Math.cos(this.h - this.spot.h) > 0 ? 'L' : 'R') : 'F', e.type !== 'robot');
         if (e.type === 'fruit') this.oilT = 0.9; else this.v *= { avalanche: 0.25, rock: 0.45, robot: 0.6 }[e.type];
         if (!h.hurt) { h.hurt = true; this.hurt(EVENTS[this.track.id].dmg); } // 여러 조각에 닿아도 피해는 한 번
       }
@@ -497,11 +503,11 @@ export class Game {
   view(roles) {
     const solo = roles.includes('solo'), nav = solo || roles.includes('nav'), drive = solo || roles.includes('drive'), steer = roles.includes('steer'), pedal = drive || roles.includes('pedal');
     const r = (v, n = 3) => +v.toFixed(n);
-    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), ...(this.fixing ? { fixing: true } : {}), cp: this.cp, ratio: r(this.ratio) };
+    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, slide: r(this.way * this.slide, 2), gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), ...(this.fixing ? { fixing: true } : {}), cp: this.cp, ratio: r(this.ratio) };
     const m = this.mission, A = m?.type === 'code' ? m.seq.slice(0, 2).join('') : undefined, B = m?.type === 'code' ? m.seq.slice(2).join('') : undefined;
     if (nav) {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
-      o.dmg = Math.round(this.damage); // 아이템은 네비게이터만 보고 쓴다
+      o.dmg = Math.round(this.damage); o.dents = this.dents; // 아이템은 네비게이터만 보고 쓴다
       if (this.items.length) Object.assign(o, { item: this.item, taken: this.taken, shield: r(this.shieldT, 1), ink: r(this.inkT, 1), hinted: this.hinted });
       if (this.hazard) { const { i, t, mask } = this.hazard; o.hz = { ...this.hazards[i], i, t: r(t), mask }; }
       if (this.gates) Object.assign(o, { gates: this.gates, gate: this.gateAhead(), thr: r(this.thr, 2), brkp: r(this.brk, 2) });

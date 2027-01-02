@@ -4,7 +4,7 @@ import { createMeter } from './meter.js';
 export class VoiceClient extends EventTarget {
   constructor({url,relayOnly=false}={}) {
     super();this.url=url||`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/voice`;
-    this.relayOnly=relayOnly;this.peers=new Map();this.preferences=new Map();this.context=null;this.wanted=false;this.micMuted=true;this.speakerMuted=false;this.ptt=false;this.pressed=false;this.speaking=false;this.state='idle';this.retryCount=0;this.generation=0;this.stream=null;this.capture=null;
+    this.relayOnly=relayOnly;this.peers=new Map();this.preferences=new Map();this.context=null;this.wanted=false;this.micMuted=true;this.micVolume=1;this.speakerVolume=1;this.speakerMuted=false;this.ptt=false;this.pressed=false;this.speaking=false;this.state='idle';this.retryCount=0;this.generation=0;this.stream=null;this.capture=null;
     this.keyDown=e=>{if(e.code!=='KeyV'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable||!this.ptt)return;this.pressed=true;this.applyMic();};
     this.keyUp=e=>{if(e.code==='KeyV'){this.pressed=false;this.applyMic();}};
     this.blur=()=>{this.pressed=false;this.applyMic();};
@@ -65,11 +65,11 @@ export class VoiceClient extends EventTarget {
     let peer=this.peers.get(info.id);if(peer?.info.session===info.session)return peer;
     if(peer)this.removePeer(info.id);if(this.peers.size>=2)throw new Error('VOICE_TEAM_LIMIT');
     peer={info,state:'new'};this.peers.set(info.id,peer);
-    peer.link=new VoicePeer({self:this.self,peer:info,iceServers:this.iceServers,track:this.stream?.getAudioTracks()[0],relayOnly:this.relayOnly,send:m=>this.send(m),onTrack:track=>this.attachAudio(peer,track),onState:state=>{peer.state=state;this.emit('peer-state',{id:info.id,state});this.status();},onError:e=>{this.emit('peer-error',{id:info.id,code:e.message});if(e.message==='ICE_RETRY_EXHAUSTED'&&this.wanted){this.disconnect();this.session=null;this.stopMicrophone();this.setState('reconnecting');this.retry();}}});
+    peer.link=new VoicePeer({self:this.self,peer:info,iceServers:this.iceServers,track:this.outTrack,relayOnly:this.relayOnly,send:m=>this.send(m),onTrack:track=>this.attachAudio(peer,track),onState:state=>{peer.state=state;this.emit('peer-state',{id:info.id,state});this.status();},onError:e=>{this.emit('peer-error',{id:info.id,code:e.message});if(e.message==='ICE_RETRY_EXHAUSTED'&&this.wanted){this.disconnect();this.session=null;this.stopMicrophone();this.setState('reconnecting');this.retry();}}});
     this.emit('peer-joined',info);return peer;
   }
   audio() {
-    if(!this.audioContext){const Context=globalThis.AudioContext||globalThis.webkitAudioContext;this.audioContext=new Context({latencyHint:'interactive'});this.output=this.audioContext.createGain();this.output.gain.value=this.speakerMuted?0:1;this.output.connect(this.audioContext.destination);}
+    if(!this.audioContext){const Context=globalThis.AudioContext||globalThis.webkitAudioContext;this.audioContext=new Context({latencyHint:'interactive'});this.output=this.audioContext.createGain();this.output.gain.value=this.speakerMuted?0:this.speakerVolume;this.output.connect(this.audioContext.destination);}
     return this.audioContext;
   }
   async resumeAudio(){
@@ -104,8 +104,11 @@ export class VoiceClient extends EventTarget {
         const track=stream.getAudioTracks()[0];track.onended=()=>this.stopMicrophone();
         await this.resumeAudio();
         this.localSource=this.audio().createMediaStreamSource(stream);
+        // Send the microphone through a gain node so that its level can be adjusted.
+        this.micGain=this.audio().createGain();this.micGain.gain.value=this.micVolume;
+        const out=this.audio().createMediaStreamDestination();this.localSource.connect(this.micGain);this.micGain.connect(out);this.outTrack=out.stream.getAudioTracks()[0];
         this.stopLocalMeter=createMeter(this.audio(),this.localSource,speaking=>{const next=speaking&&this.transmitting;if(next!==this.speaking){this.speaking=next;this.emit('speaking',{speaking:next});this.status();}});
-        await Promise.all([...this.peers.values()].map(p=>p.link.setTrack(track)));
+        await Promise.all([...this.peers.values()].map(p=>p.link.setTrack(this.outTrack)));
         this.applyMic();this.emit('microphone',{available:true,muted:true});
       }catch(error){this.stopMicrophone();this.error(error);throw error;}finally{this.capture=null;}
     })();
@@ -114,14 +117,16 @@ export class VoiceClient extends EventTarget {
   setMicMuted(muted){if(!muted&&!this.stream)throw new Error('MICROPHONE_NOT_ENABLED');this.micMuted=!!muted;this.applyMic();}
   setPushToTalk(enabled){this.ptt=!!enabled;this.pressed=false;this.applyMic();}
   applyMic(){this.transmitting=!!(this.stream&&!this.micMuted&&(!this.ptt||this.pressed)&&this.state==='joined');for(const t of this.stream?.getAudioTracks()||[])t.enabled=this.transmitting;if(!this.transmitting&&this.speaking){this.speaking=false;this.emit('speaking',{speaking:false});}this.emit('microphone',{available:!!this.stream,muted:this.micMuted,transmitting:this.transmitting,pushToTalk:this.ptt});this.status();}
-  setSpeakerMuted(muted){this.speakerMuted=!!muted;if(this.output)this.output.gain.value=muted?0:1;this.status();this.emit('speaker',{muted:this.speakerMuted});}
+  setSpeakerMuted(muted){this.speakerMuted=!!muted;if(this.output)this.output.gain.value=muted?0:this.speakerVolume;this.status();this.emit('speaker',{muted:this.speakerMuted});}
+  setSpeakerVolume(volume){this.speakerVolume=Math.max(0,Math.min(1,volume));if(this.output)this.output.gain.value=this.speakerMuted?0:this.speakerVolume;}
+  setMicVolume(volume){this.micVolume=Math.max(0,Math.min(2,volume));if(this.micGain)this.micGain.gain.value=this.micVolume;}
   setPeerMuted(id,muted){const pref=this.preferences.get(id)||{volume:1};pref.muted=!!muted;this.preferences.set(id,pref);this.applyPeerVolume(this.peers.get(id));}
   setPeerVolume(id,volume){if(!Number.isFinite(volume)||volume<0||volume>2)throw new RangeError('Volume must be 0..2');const pref=this.preferences.get(id)||{muted:false};pref.volume=volume;this.preferences.set(id,pref);this.applyPeerVolume(this.peers.get(id));}
   applyPeerVolume(peer){if(peer?.gain){const p=this.preferences.get(peer.info.id)||{volume:1,muted:false};peer.gain.gain.value=p.muted?0:p.volume;}}
   status(){clearTimeout(this.statusTimer);if(this.state!=='joined'||!this.session)return;this.statusTimer=setTimeout(()=>this.send({t:'voice:status',status:{muted:!this.transmitting,deafened:this.speakerMuted,speaking:this.speaking,state:[...this.peers.values()].some(p=>p.state==='failed')?'failed':[...this.peers.values()].every(p=>p.state==='connected')?'connected':'connecting'}}),150);}
   removePeer(id){const p=this.peers.get(id);if(!p)return;p.link.close();p.stopMeter?.();p.source?.disconnect();p.gain?.disconnect();if(p.playback){p.playback.pause();p.playback.srcObject=null;}p.track?.stop();this.peers.delete(id);this.emit('peer-left',{id});}
   resetPeers(){for(const id of [...this.peers.keys()])this.removePeer(id);}
-  stopMicrophone(){this.generation++;this.stopLocalMeter?.();this.stopLocalMeter=null;this.localSource?.disconnect();this.localSource=null;const stream=this.stream;this.stream=null;for(const t of stream?.getTracks()||[]){t.onended=null;t.stop();}for(const p of this.peers.values())void p.link.setTrack(null).catch(e=>this.error(e));this.micMuted=true;this.pressed=false;this.speaking=false;this.applyMic();}
+  stopMicrophone(){this.generation++;this.stopLocalMeter?.();this.stopLocalMeter=null;this.localSource?.disconnect();this.localSource=null;this.micGain?.disconnect();this.micGain=null;this.outTrack?.stop();this.outTrack=null;const stream=this.stream;this.stream=null;for(const t of stream?.getTracks()||[]){t.onended=null;t.stop();}for(const p of this.peers.values())void p.link.setTrack(null).catch(e=>this.error(e));this.micMuted=true;this.pressed=false;this.speaking=false;this.applyMic();}
   disconnect(){const ws=this.ws;this.ws=null;if(ws){ws.onclose=ws.onmessage=ws.onerror=ws.onopen=null;ws.close();}this.resetPeers();}
   leave(){this.wanted=false;clearTimeout(this.retryTimer);clearTimeout(this.credentialTimer);clearTimeout(this.statusTimer);this.send({t:'voice:leave'});this.session=null;this.disconnect();this.stopMicrophone();if(this.audioContext){void this.audioContext.close();this.audioContext=null;this.output=null;}this.setState('idle');}
   async getStats(){return Promise.all([...this.peers.values()].map(async p=>({id:p.info.id,state:p.state,reports:[...(await p.link.pc.getStats()).values()].filter(s=>['inbound-rtp','outbound-rtp','candidate-pair','local-candidate','remote-candidate','codec'].includes(s.type))})));}

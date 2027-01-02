@@ -19,24 +19,34 @@ export async function watch(matchId, team, teams = 1, back = S.screen) {
   } catch (e) { toast(e.message); }
 }
 
+/** 월계관을 두른 트로피. 색은 메달마다 CSS에서 바꾼다 */
+const LAUREL = Array.from({ length: 9 }, (_, i) => [1, -1].map(k => { const f = 14 + i * 15.5, r = f * Math.PI / 180, R = 27 + k * 2.3; return [32 - R * Math.sin(r), 31 + R * Math.cos(r), f + k * 27]; })).flat();
+const trophy = m => { const s = el('span', { className: `trophy md${m}`, 'aria-hidden': 'true' }), id = `tg${m}`; const leaf = flip => LAUREL.map(([x, y, a]) => { const X = (flip ? 64 - x : x).toFixed(1); return `<path d="M-4.8 0Q0-3.4 4.8 0 0 3.4-4.8 0z" transform="translate(${X} ${y.toFixed(1)}) rotate(${(flip ? -a : a).toFixed(0)})"/>`; }).join('');
+  s.innerHTML = `<svg viewBox="0 0 64 64"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--m1)"/><stop offset=".45" stop-color="var(--m2)"/><stop offset=".55" stop-color="var(--m1)"/><stop offset="1" stop-color="var(--m3)"/></linearGradient></defs><g fill="url(#${id})">${leaf(false)}${leaf(true)}<path d="M21 16h22v2.5h6c0 8-3 12.600-8.600 13.300-1.700 3.200-4 5.200-6.800 6v5.400h4.400v3.300H26v-3.300h4.400v-5.400c-2.800-.8-5.100-2.800-6.800-6C18 31.100 15 26.500 15 18.500h6zm0 5h-3.300c.4 4.200 1.900 6.900 4.300 7.900-.6-2.200-.9-4.900-1-7.900zm22 0c-.1 3-.4 5.700-1 7.900 2.400-1 3.900-3.700 4.300-7.900z"/></g></svg>`; return s; };
+const clock = t => `0${fmt2(t)}`.slice(-8), COMPLETE = { win: 'VICTORY', loss: 'DEFEAT', draw: 'DRAW' }, PODIUM = ['GOLD MEDAL', 'SILVER MEDAL', 'BRONZE MEDAL'];
+const big = (k, v, unit) => el('div', {}, el('dt', { textContent: k }), el('dd', {}, el('b', { className: 'num', textContent: v }), unit && el('small', { textContent: unit })));
+
+/** 경기가 끝난 뒤의 화면. 위에는 시간과 메달, 가운데에는 세 가지 숫자, 나머지 기록은 접어 둔다 */
 export function result() {
-  const r = S.result, mineT = r.teams.find(t => t.players.some(p => p.id === S.user.id)) ?? r.teams[0], g = r.me, vs = r.teams.length > 1, map = mapOf(r.mapId);
-  const title = r.aborted ? '경기가 중단됐어요' : vs ? { win: '승리!', loss: '아쉬운 패배', draw: '무승부' }[mineT.outcome] : mineT.finished ? '완주!' : '완주하지 못했어요';
+  const r = S.result, mineT = r.teams.find(t => t.players.some(p => p.id === S.user.id)) ?? r.teams[0], g = r.me, vs = r.teams.length > 1, map = mapOf(r.mapId), t = mineT;
+  const title = r.aborted ? 'RACE STOPPED' : vs ? COMPLETE[t.outcome] : t.finished ? 'RACE COMPLETE' : 'DID NOT FINISH', medal = !r.aborted && t.medal >= 0;
   const host = S.room?.hostId === S.user.id, again = ready => () => { S.resultOpen = false; if (S.room?.state === 'RESULT') send({ t: 'again', ready }); else if (ready) send({ t: 'ready', v: true }); nav.route(); };
+  const best = !r.aborted && t.finished && g && (g.personalBest ? (g.previousBest !== null ? `개인 최고 기록을 ${(g.previousBest - t.time).toFixed(2)}초 앞당겼어요` : '이 맵의 첫 기록이에요') : r.official && !t.covered && g.previousBest !== null ? `개인 최고 기록 ${fmt2(g.previousBest)}` : '');
+  const notes = [best, !r.aborted && !r.official && '연습이라 공식 기록에는 들어가지 않아요', r.aborted && '기록과 점수에 들어가지 않아요', t.covered && '한 사람이 두 역할을 이어받아서 맵 기록에는 올라가지 않아요'].filter(Boolean);
+  const pts = r.official && g ? `+${g.points} PTS` : '', award = medal ? PODIUM[t.medal] : t.forfeit ? 'FORFEIT' : t.finished ? 'FINISHED' : `${Math.floor(t.progress * 100)}% COMPLETE`;
   const team = t => el('section', { className: `teamres ${vs ? `t${t.team}` : ''} ${t === mineT ? 'mine' : ''}` },
-    vs && el('header', {}, el('h2', { textContent: `${TEAM[t.team].name} 팀` }), el('b', { textContent: t.forfeit ? '기권' : mineT.outcome === 'draw' ? '무승부' : `${t.rank}위` })),
-    el('p', { className: 'bigtime num', textContent: t.finished ? fmt2(t.time) : '미완주' }), t.medal >= 0 && el('p', { className: `medal md${t.medal}`, textContent: MEDAL[t.medal] }),
+    vs && el('header', {}, el('h2', { textContent: `${TEAM[t.team].name} 팀` }), el('b', { textContent: t.forfeit ? '기권' : t.outcome === 'draw' ? '무승부' : `${t.rank}위` })), vs && el('p', { className: 'bigtime num', textContent: t.finished ? fmt2(t.time) : '미완주' }),
     el('ul', { className: 'crewres' }, t.players.map(p => el('li', {}, person(p), el('span', { textContent: p.role.split('+').map(k => ROLES[k]?.name).join(', ') })))),
-    rows([['체크포인트', `${t.checkpoints}/${t.checkpointTotal}`], !t.finished && ['진행', `${Math.floor(t.progress * 100)}%`], ['최고 속도', `${Math.round(t.stats.top)} km/h`], ['평균 속도', `${Math.round(t.stats.avg)} km/h`], ['충돌', `${t.stats.crash}회`], ['도로 이탈', `${t.stats.offCount}회, ${t.stats.off}초`], ['지름길', `${t.stats.shortcuts}회`], ['복귀', `${t.stats.reset + t.stats.respawn}회`], ['드리프트', `${t.stats.drift}회`], ['부스터', `${t.stats.boost}회`], ['미션 실수', `${t.stats.miss}회`]]),
+    rows([['충돌', `${t.stats.crash}회`], ['도로 이탈', `${t.stats.offCount}회, ${t.stats.off}초`], ['지름길', `${t.stats.shortcuts}회`], ['복귀', `${t.stats.reset + t.stats.respawn}회`], ['드리프트', `${t.stats.drift}회`], ['부스터', `${t.stats.boost}회`], ['미션 실수', `${t.stats.miss}회`], vs && ['최고 속도', `${Math.round(t.stats.top)} km/h`], vs && ['평균 속도', `${Math.round(t.stats.avg)} km/h`], !t.finished && ['진행', `${Math.floor(t.progress * 100)}%`]]),
     t.splits.length > 0 && el('ol', { className: 'splits' }, t.splits.map((s, i) => el('li', {}, el('span', { textContent: getTrack(r.mapId).checkpoints[i].name }), el('b', { className: 'num', textContent: fmt2(s) })))));
-  const best = !r.aborted && mineT.finished && g && (g.personalBest ? (g.previousBest !== null ? `개인 최고 기록을 ${(g.previousBest - mineT.time).toFixed(2)}초 앞당겼어요.` : '이 맵의 첫 기록이에요.') : r.official && !mineT.covered && g.previousBest !== null ? `개인 최고 기록은 ${fmt2(g.previousBest)}이에요.` : '');
-  return el('main', { className: `page result ${mineT.outcome}` },
-    el('header', { className: 'resulthead' }, el('p', { textContent: `${r.mode === 'practice' ? '' : `${r.gameMode ?? 'TRIO'} · `}${modeName(r.gameMode, r.mode)}, ${map.name}` }), el('h1', { textContent: title }),
-      best && el('p', { textContent: best }), !r.aborted && !r.official && el('p', { textContent: '연습이라 공식 기록에는 들어가지 않아요.' }), r.aborted && el('p', { textContent: '기록과 점수에 들어가지 않아요.' }), mineT.covered && el('p', { textContent: '한 사람이 두 역할을 이어받아서 맵 기록에는 올라가지 않아요.' }),
-      r.official && g && el('p', { className: 'gain' }, el('b', { className: 'num', textContent: `+${g.points}` }), ' 점', r.ranked && [', 순위 점수 ', el('b', { className: 'num', textContent: signed(g.ratingDelta) })])),
-    el('div', { className: `teams n${r.teams.length}` }, r.teams.map(team)),
-    el('footer', { className: 'bar' }, S.room && el('button', { className: 'primary', id: 'again', textContent: r.gameMode === 'SOLO' ? '다시 달리기' : '같은 팀으로 다시', onclick: again(true) }), S.room && r.gameMode !== 'SOLO' && el('button', { id: 'newmap', textContent: host ? '다른 맵 고르기' : '대기실로', onclick: again(false) }),
-      !r.aborted && el('button', { id: 'watch', textContent: '리플레이 보기', onclick: () => watch(r.matchId, mineT.team, r.teams.length, 'result') }), el('button', { className: 'ghost', textContent: '메인 화면으로', onclick: () => { S.resultOpen = false; S.room ? send({ t: 'leave' }) : nav.go('home'); } })));
+  return el('main', { className: `page result ${t.outcome}` },
+    el('section', { className: `fin fin-${r.mapId}` }, el('h1', { textContent: title }), el('p', { className: 'where', textContent: `${r.mode === 'practice' ? modeName(r.gameMode, r.mode) : r.gameMode ?? 'TRIO'}${vs ? ' VERSUS' : ''} / ${map.name}` }),
+      el('div', { className: 'score' }, el('p', { className: 'clock num', textContent: t.finished ? clock(t.time) : '--:--.--' }), el('div', { className: 'award' }, medal && trophy(t.medal), el('p', {}, el('span', { textContent: award }), pts && el('b', { textContent: pts }), r.official && g && r.ranked && el('small', { textContent: `RATING ${signed(g.ratingDelta)}` })))),
+      notes.length > 0 && el('p', { className: 'note', textContent: notes.join(', ') })),
+    el('dl', { className: 'trio' }, big('MAX SPEED', Math.round(t.stats.top), 'km/h'), big('AVG SPEED', Math.round(t.stats.avg), 'km/h'), big('CHECKPOINTS', `${t.checkpoints}/${t.checkpointTotal}`)),
+    el('details', { className: 'more', open: vs }, el('summary', {}, 'Detailed race stats', el('i', { 'aria-hidden': 'true' })), el('div', { className: `teams n${r.teams.length}` }, r.teams.map(team))),
+    el('footer', { className: 'acts' }, S.room && el('button', { className: 'primary', id: 'again', textContent: 'RACE AGAIN', onclick: again(true) }), S.room && r.gameMode !== 'SOLO' && el('button', { id: 'newmap', textContent: host ? 'CHANGE MAP' : 'LOBBY', onclick: again(false) }),
+      !r.aborted && el('button', { id: 'watch', textContent: 'WATCH REPLAY', onclick: () => watch(r.matchId, t.team, r.teams.length, 'result') }), el('button', { textContent: 'MAIN MENU', onclick: () => { S.resultOpen = false; S.room ? send({ t: 'leave' }) : nav.go('home'); } })));
 }
 
 const tabs = (list, on, pick) => el('div', { className: 'tabs', role: 'tablist' }, list.map(([k, t]) => el('button', { role: 'tab', 'aria-selected': String(k === on), 'data-tab': k, textContent: t, onclick: () => pick(k) })));

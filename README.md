@@ -10,6 +10,7 @@
 
 ## 실행
 
+Node 24 이상이 필요합니다. 배포 DB는 PostgreSQL이며 `DATABASE_URL`을 설정합니다. 기존 SQLite 이관·백업·복구는 [MIGRATION.md](MIGRATION.md)를 참고하세요.
 Node 24 이상이 필요합니다. 운영 DB는 PostgreSQL이고, 로컬에서는 내장 SQLite로도 실행할 수 있습니다.
 
 `.env.example`을 `.env`로 복사해 `DATABASE_URL`을 채우세요. SQLite로 실행하려면 `.env`에 `DB_FILE=data/game.db` 한 줄만 적습니다. 둘 다 없으면 서버가 시작되지 않습니다.
@@ -21,9 +22,19 @@ npm start
 
 - 이 PC: http://localhost:3000
 - 다른 기기: 실행할 때 나오는 "같은 네트워크" 주소, 또는 대기실의 초대 링크
+- 포트 변경: 환경 변수 `PORT`. SQLite 복구 모드에서만 `DATABASE_URL`을 비우고 `DB_FILE`을 설정합니다.
+- KCLOUD는 VPN 안에서 접근하며 22·80·443 방화벽 정책을 유지합니다. 음성용 HTTPS/WSS 설정과 VPN P2P 검증은 [VOICE_API.md](VOICE_API.md)를 참고하세요.
 - 포트 변경: 환경 변수 `PORT`. DB 설정과 이관 방법: [MIGRATION.md](MIGRATION.md)
 - 학교 와이파이처럼 기기끼리 막힌 망에서는 한 PC의 모바일 핫스팟을 켜고 `http://192.168.137.1:3000`으로 접속하세요.
 - 인터넷에 공개하려면 HTTPS를 처리하는 리버스 프록시 뒤에 두세요. `x-forwarded-proto: https`가 오면 세션 쿠키에 Secure가 붙습니다.
+
+## 배경음악
+
+`public/assets/audio/bgm/`의 사용자 제공 MP3만 사용합니다: KAIST CAMPUS → `kaist.mp3`, WASTELAND → `wasteland.mp3`, FROZEN PEAK → `frozen.mp3`, JUNGLE RUSH → `jungle.mp3`.
+
+모든 경기의 시작/재개 경로에서 선택된 맵만 불러와 반복 재생하고, 완주·경기 종료·방 퇴장 시 600ms 동안 페이드아웃합니다. 기본 음량은 25%이며 설정 화면의 배경음악 음량·음소거를 localStorage에 보관합니다. 효과음/M키 및 음성 채팅 음량과 분리되어 있습니다. 브라우저가 자동 재생을 막으면 다음 클릭·터치·키 입력에서 진행 중인 경기의 음악만 재개합니다. 리플레이에는 BGM을 추가하지 않습니다.
+
+`npm run test:bgm`은 실제 MP3의 재생·반복·맵 전환·자동 재생 제한·설정 저장·페이드 중 재경기·각 모드의 경기 이벤트 연동을 Chrome에서 확인합니다. 다른 Chromium 계열 설치 경로는 `BGM_BROWSER` 환경변수로 지정할 수 있습니다.
 
 ## 조작
 
@@ -100,6 +111,8 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ```
 shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, vehicles.js 차 네 종의 배수, items.js 아이템 상자의 배치와 내용, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
+          db.js PostgreSQL/SQLite 복구, auth.js 계정, api.js HTTP API, voice.js 팀 음성 Signaling
+public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 3D
           db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 맵 3D, booth.js 운전석과 뒷바퀴 3D
 test/     자동 테스트
@@ -113,6 +126,7 @@ test/     자동 테스트
 
 서버만 바꿉니다. 메인 메뉴와 매칭 대기는 방이 없는 상태입니다.
 
+### DB (PostgreSQL / SQLite 복구)
 ### DB
 
 `migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치, 이벤트 계획(`hazards`), 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다. `005`가 `match_teams`에 팀이 고른 차(`vehicle`)를 더하고, 비어 있으면 맵의 원래 차로 봅니다.

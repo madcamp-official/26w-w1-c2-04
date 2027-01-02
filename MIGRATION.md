@@ -87,6 +87,8 @@ npm run test:load -- 5
 
 로컬 앱은 검증된 이관 DB로 전환해 `http://localhost:3000`에서 실행했다. 로컬 PostgreSQL은 127.0.0.1:55439에만 바인딩되어 있고 데이터는 `data/pg-migration-test/`에 보존된다. 앱 전용 DB 사용자와 무작위 비밀번호를 만들고 접속 정보는 Git에서 제외된 `.env`에만 기록했다. 이 PostgreSQL은 작업 중 띄운 개발용 프로세스이므로 재부팅 뒤 자동 시작하지 않는다. 배포 시에는 `.env.example`을 기준으로 Compose용 접속 정보와 POSTGRES_PASSWORD를 설정하고 Docker 볼륨 기반 DB를 사용한다. 개발용 `.env`의 접속 주소를 배포용으로 그대로 사용하지 않는다.
 
+음성 개발 도구 설치 시 패키지 정리가 로컬 PostgreSQL 실행 파일에 영향을 줄 수 있어, 개발용 실행 파일을 Git에서 제외된 `data/pg-runtime/`으로 분리했다. DB를 정상 종료한 상태의 물리 백업은 `data/backups/postgres-before-voice-runtime-*/`에 보관했고 기존 데이터 디렉터리는 그대로 사용한다. 로컬 개발 DB 재시작은 PowerShell에서 `& ./data/pg-runtime/bin/postgres.exe -D data/pg-migration-test -p 55439 -h 127.0.0.1`로 실행한 뒤 다른 터미널에서 `npm start`한다. 이는 현재 PC의 개발용 PostgreSQL 19 실행 환경이며, 배포용 PostgreSQL 17 Compose 구성을 바꾸지 않았다.
+
 ## SQLite 복구
 
 PostgreSQL 앱을 먼저 종료한다. DATABASE_URL을 제거하고, 보존한 SQLite 원본 또는 검증 백업을 새 복구 파일명으로 지정한다. 기존 파일을 덮어쓰지 않는다.

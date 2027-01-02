@@ -17,9 +17,9 @@ export const when = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric',
 export const S = { user: null, lan: [], room: null, queue: null, screen: 'home', result: null, resultOpen: false, online: false, pendingJoin: null };
 
 export const ROLES = {
-  nav: { name: '기어', full: '기어와 시야', job: '길이 보이는 유일한 사람', desc: '커브와 장애물을 말로 알리고, 엔진 소리를 들으며 기어를 바꾸고, 길을 막은 장애물을 미션으로 치워요.', keys: 'Q E 기어, C 시점, R 복귀' },
-  steer: { name: '핸들', full: '핸들', job: '들은 만큼만 돌리는 사람', desc: '길은 보이지 않아요. 도로를 벗어나면 어느 쪽인지만 경고가 떠요.', keys: 'A D 또는 핸들 드래그' },
-  pedal: { name: '페달', full: '악셀과 브레이크', job: '속도를 책임지는 사람', desc: '속도와 회전수가 보여요. 변속할 때 악셀을 떼지 않으면 기어가 갈려요.', keys: 'W 악셀, S 브레이크' },
+  nav: { name: '기어', full: '기어와 시야', job: '변속 · 경로 안내', desc: '도로 · 미니맵 · 장애물 미션', keys: 'Q / E 변속 · C 시점 · R 복귀' },
+  steer: { name: '핸들', full: '핸들', job: '조향', desc: '핸들 각도 · 도로 이탈 경고', keys: 'A / D 조향 · 마우스 드래그' },
+  pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동', desc: '속도 · RPM · 변속 시 악셀 해제', keys: 'W 가속 · S 브레이크' },
 };
 export const MODE = { coop: '3인 협동', versus: '3대3 대전', practice: '연습' };
 export const TEAM = [{ name: '레드', color: '#d9482b' }, { name: '블루', color: '#3c7cc4' }];

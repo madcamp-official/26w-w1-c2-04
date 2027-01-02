@@ -1,4 +1,4 @@
-# 셋이서 한 대
+# Who's Driving?
 
 세 사람이 기어(시야), 핸들, 페달을 나눠 맡아 차 한 대를 모는 온라인 협동 레이싱 게임입니다.
 
@@ -103,5 +103,5 @@ npm run test:load 30  # 3대3 방 30개, 180명 접속
 ## 출처
 
 - KAIST 맵의 도로와 건물: © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). 게임용으로 지름길, 장애물, 높낮이를 바꿨습니다.
-- 글꼴: Pretendard, Saira Semi Condensed (SIL OFL 1.1, `public/fonts`)
+- 글꼴: Barlow Condensed, Pretendard, Saira Semi Condensed (SIL OFL 1.1, `public/fonts`)
 - three.js, ws (MIT)

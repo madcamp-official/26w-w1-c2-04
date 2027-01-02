@@ -49,19 +49,19 @@ export const pages = {
       const box = el('div', { className: 'list' }), more = el('button', { textContent: '더 보기', hidden: true }); let before = '';
       const add = async () => {
         const { matches } = await api(`/api/history${before}`); before = `?before=${matches.at(-1)?.id}`; more.hidden = matches.length < 20;
-        box.append(...matches.map(m => el('article', { className: `match ${m.outcome}` }, el('img', { src: `img/${m.mapId}.jpg`, alt: '' }),
+        box.append(...matches.map(m => el('article', { className: `match ${m.outcome}` }, el('div', { className: `record-photo photo-${m.mapId}`, role: 'img', 'aria-label': mapName(m.mapId) }),
           el('div', { className: 'm1' }, el('strong', { textContent: mapName(m.mapId) }), el('span', { textContent: `${MODE[m.mode]}${m.origin === 'ranked' ? ' (순위)' : ''}, ${when(m.at)}` })),
           el('div', { className: 'm2' }, el('b', { textContent: OUTCOME[m.outcome] }), el('span', { className: 'num', textContent: m.finished ? fmt2(m.time) : `체크포인트 ${m.checkpoints}` }), !!m.personalBest && el('span', { className: 'tag ok', textContent: '최고 기록' })),
           el('div', { className: 'm3' }, el('span', { textContent: `내 역할 ${m.role.split('+').map(k => ROLES[k]?.name).join(', ')}` }), el('span', { textContent: `함께: ${m.players.filter(p => p.team === m.team && p.id !== S.user.id).map(p => p.nickname).join(', ') || '혼자'}` })),
           el('div', { className: 'm4' }, el('span', { textContent: `최고 ${Math.round(m.top)} km/h, 충돌 ${m.crashes}회` }), m.official ? el('span', { textContent: `+${m.points}점${m.ratingDelta ? `, 순위 ${signed(m.ratingDelta)}` : ''}` }) : el('span', { textContent: '비공식' })),
           el('button', { 'data-replay': m.id, textContent: '리플레이', onclick: () => watch(m.id, m.team, m.mode === 'versus' ? 2 : 1, 'history') }))));
-        if (!box.children.length) box.append(el('p', { className: 'empty', textContent: '아직 달린 경기가 없어요. 첫 경기를 마치면 여기에 남아요.' }));
+        if (!box.children.length) box.append(el('p', { className: 'empty', textContent: '대전 기록 없음' }));
       };
       more.onclick = () => add().catch(e => toast(e.message)); await add(); return [box, more];
     };
     const stats = async () => {
       const { total: t, maps } = await api('/api/stats'), roles = ['nav', 'steer', 'pedal'], top = Math.max(1, ...roles.map(r => t[r]));
-      if (!t.matches) return el('p', { className: 'empty', textContent: '공식 경기를 한 번 마치면 통계가 생겨요. 연습은 세지 않아요.' });
+      if (!t.matches) return el('p', { className: 'empty', textContent: '공식 경기 기록 없음' });
       return [rows([['경기', t.matches], ['완주', `${t.finishes}회, ${Math.round(t.finishes / t.matches * 100)}%`], ['대전 승률', t.versus ? `${Math.round(t.wins / t.versus * 100)}% (${t.wins}승 ${t.losses}패${t.draws ? ` ${t.draws}무` : ''})` : '대전 기록 없음'], ['순위 점수', t.ranked ? t.rating : '순위 경기 없음'], ['누적 점수', t.points]]),
         el('h2', { textContent: '맡은 역할' }), el('div', { className: 'bars' }, roles.map(r => el('div', {}, el('span', { textContent: ROLES[r].name }), el('i', { className: r, style: `width:${t[r] / top * 60}%` }), el('b', { className: 'num', textContent: `${t[r]}회` })))),
         el('h2', { textContent: '맵별 기록' }), table([['맵', m => mapName(m.mapId)], ['경기', m => m.plays, 'num'], ['완주', m => m.finishes, 'num'], ['최고', m => (m.best ? fmt2(m.best) : '없음'), 'num'], ['평균', m => (m.average ? fmt2(m.average) : '없음'), 'num']], maps, '')];
@@ -71,11 +71,11 @@ export const pages = {
   ranking(tab = 'time', mapId = 'kaist') {
     const maps = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': '맵' }, MAPS.map(m => el('label', {}, el('input', { type: 'radio', name: 'rmap', checked: m.mapId === mapId, onchange: () => nav.go('ranking', tab, m.mapId) }), el('span', { textContent: m.name }))));
     const place = ['순위', (d, i) => i + 1, 'num'], name = ['드라이버', d => who(d)];
-    const time = kind => async () => { const { rows: r } = await api(`/api/ranking?kind=${kind}&map=${mapId}`); return table([place, name, ['기록', d => fmt2(d.time), 'num'], ['역할', d => d.role.split('+').map(k => ROLES[k]?.name).join(', ')], ['날짜', d => when(d.at)], ['', d => el('button', { className: 'ghost', textContent: '리플레이', onclick: () => watch(d.matchId, d.team, 1, 'ranking') })]], r, '아직 이 맵의 기록이 없어요. 계정을 만들고 세 명이 완주하면 올라가요.'); };
-    const body = { time: () => [maps, el('p', { className: 'note', textContent: '세 명이 한 역할씩 맡아 완주한 공식 경기의 개인 최고 기록이에요.' }), load(time('time'))],
-      rating: () => [el('p', { className: 'note', textContent: '자동 3대3 대전의 순위 점수예요. 1000점에서 시작해 상대가 강할수록 많이 올라요.' }), load(async () => table([place, name, ['순위 점수', d => d.rating, 'num'], ['전적', d => `${d.wins}승 ${d.losses}패`, 'num']], (await api('/api/ranking?kind=rating')).rows, '아직 순위 경기를 한 계정이 없어요.'))],
-      points: () => [el('p', { className: 'note', textContent: '공식 경기로 쌓은 점수예요. 완주 10점, 메달 10~30점, 대전 승리 25점.' }), load(async () => table([place, name, ['점수', d => d.points, 'num'], ['경기', d => d.matches, 'num'], ['완주', d => d.finishes, 'num']], (await api('/api/ranking?kind=points')).rows, '아직 점수를 쌓은 계정이 없어요.'))],
-      friends: () => (S.user.guest ? [el('p', { className: 'empty', textContent: '친구 비교는 계정을 만들면 쓸 수 있어요.' }), el('button', { className: 'primary', textContent: '계정 만들기', onclick: () => nav.go('account') })] : [friends(mapId), maps, load(time('friends'))]) }[tab]();
+    const time = kind => async () => { const { rows: r } = await api(`/api/ranking?kind=${kind}&map=${mapId}`); return table([place, name, ['기록', d => fmt2(d.time), 'num'], ['역할', d => d.role.split('+').map(k => ROLES[k]?.name).join(', ')], ['날짜', d => when(d.at)], ['', d => el('button', { className: 'ghost', textContent: '리플레이', onclick: () => watch(d.matchId, d.team, 1, 'ranking') })]], r, '등록된 기록 없음'); };
+    const body = { time: () => [maps, load(time('time'))],
+      rating: () => [load(async () => table([place, name, ['순위 점수', d => d.rating, 'num'], ['전적', d => `${d.wins}승 ${d.losses}패`, 'num']], (await api('/api/ranking?kind=rating')).rows, '등록된 기록 없음'))],
+      points: () => [load(async () => table([place, name, ['점수', d => d.points, 'num'], ['경기', d => d.matches, 'num'], ['완주', d => d.finishes, 'num']], (await api('/api/ranking?kind=points')).rows, '등록된 기록 없음'))],
+      friends: () => (S.user.guest ? [el('p', { className: 'empty', textContent: '로그인 필요' }), el('button', { className: 'primary', textContent: '계정 만들기', onclick: () => nav.go('account') })] : [friends(mapId), maps, load(time('friends'))]) }[tab]();
     return el('main', { className: 'page' }, head('랭킹', chip()), tabs([['time', '맵 기록'], ['rating', '팀 대전'], ['points', '누적 점수'], ['friends', '친구']], tab, k => nav.go('ranking', k, mapId)), body);
   },
 };
@@ -83,5 +83,5 @@ function friends(mapId) {
   const input = el('input', { maxLength: 12, placeholder: '친구 닉네임', 'aria-label': '친구 닉네임', autocomplete: 'off' });
   const change = async b => { try { await api('/api/friends', b); nav.go('ranking', 'friends', mapId); } catch (e) { toast(e.message); } };
   return el('section', {}, el('form', { className: 'codeform', onsubmit: e => { e.preventDefault(); change({ nickname: input.value }); } }, input, el('button', { textContent: '추가' })),
-    load(async () => { const { friends: f } = await api('/api/friends'); return el('div', { className: 'row' }, f.length ? f.map(u => el('span', { className: 'friend' }, person(u), el('button', { className: 'ghost', textContent: '빼기', 'aria-label': `${u.nickname} 빼기`, onclick: () => change({ nickname: u.nickname, remove: true }) }))) : el('p', { textContent: '추가한 친구와 내 기록을 나란히 볼 수 있어요.' })); }));
+    load(async () => { const { friends: f } = await api('/api/friends'); return el('div', { className: 'row' }, f.length ? f.map(u => el('span', { className: 'friend' }, person(u), el('button', { className: 'ghost', textContent: '빼기', 'aria-label': `${u.nickname} 빼기`, onclick: () => change({ nickname: u.nickname, remove: true }) }))) : el('p', { textContent: '등록된 친구 없음' })); }));
 }

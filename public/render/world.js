@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { hills, SURFACES } from '/shared/track.js';
 import { Geo, LOWPOLY, DOUBLE, hash, rng, instances, label } from './kit.js';
 import { PROPS, OBSTACLE_PROPS, BLOCKERS, prefab } from './props.js';
+import { surfaceMaterial } from './materials.js';
+import { createVegetation } from './vegetation.js';
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, f) => new THREE.Color(a).lerp(new THREE.Color(b), f);
@@ -13,6 +15,8 @@ const SURFACE_COLOR = { ice: '#9fdcf2', mud: '#4d3522', sand: '#dba763', water: 
 export function buildWorld(track, quality = 1) {
   const { data, paths } = track, T = data.terrain, pal = data.palette, deco = data.decorativeObjects;
   const root = new THREE.Group(), rnd = rng(77), water = T.water ?? [];
+  const terrainMaterial = surfaceMaterial({ bumpScale: .12 });
+  const vegetation = createVegetation();
   const P2 = pts => pts.map(([e, n]) => [-e, n]);
   const rivers = water.filter(w => w.type === 'river').map(w => ({ ...w, pts: P2(w.points) }));
   const lakes = water.filter(w => w.type === 'area');
@@ -54,13 +58,15 @@ export function buildWorld(track, quality = 1) {
         c.copy(c0).lerp(c1, smooth(0.35, 1, steep)).multiplyScalar(0.93 + hash(i, j) * 0.13);
         g.tri(a, d, b, c); g.tri(b, d, e, c.multiplyScalar(0.98));
       }
-      root.add(g.mesh(LOWPOLY, { cast: false, receive: true }));
+      root.add(g.mesh(terrainMaterial, { cast: false, receive: true }));
     }
     const far = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: T.ground }));
     far.rotation.x = -Math.PI / 2; far.position.set((B.x0 + B.x1) / 2, (T.base ?? 0) - 12, (B.z0 + B.z1) / 2); root.add(far);
     const ring = new Geo(), cx = far.position.x, cz = far.position.z, R = Math.max(B.x1 - B.x0, B.z1 - B.z0) / 2 + 520;
     for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283, h = (110 + rnd() * 150) * (T.skyline ?? 1); ring.cone(110 + rnd() * 70, 1, pal.hill[i % 2], cx + Math.sin(a) * R, h / 2 - 14, cz + Math.cos(a) * R, 5); const n = 5 * 2 * 9; for (let k = ring.pos.length - n + 1; k < ring.pos.length; k += 3) ring.pos[k] = h / 2 - 14 + (ring.pos[k] - h / 2 + 14) * h; }
-    const m = new THREE.Mesh(ring.build(), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false })); root.add(m);
+    if (data.mapId !== 'frozen') {
+      const m = new THREE.Mesh(ring.build(), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false })); root.add(m);
+    }
   }
 
   // ---- 물 ----
@@ -109,7 +115,9 @@ export function buildWorld(track, quality = 1) {
     }
   }
   const add = (g, m, o) => root.add(g.mesh(m, { cast: false, receive: true, ...o }));
-  add(ground, LOWPOLY); add(side, DOUBLE); add(road, layer(2)); add(paint, layer(4), { receive: false });
+  add(ground, terrainMaterial); add(side, DOUBLE);
+  add(road, surfaceMaterial({ roughness: data.mapId === 'frozen' ? .5 : data.mapId === 'jungle' ? .64 : .91, bumpScale: .035, offset: 2 }));
+  add(paint, layer(4), { receive: false });
 
   // ---- 코스 가장자리 ----
   const edge = new Geo(), posts = {}, post = (type, P, i, d, y = 0, k = 1) => { const q = pt(P, i, d, y); (posts[type] ??= []).push({ x: q[0], y: q[1], z: q[2], ry: P.samples[i % P.N].h, k }); };
@@ -220,6 +228,7 @@ export function buildWorld(track, quality = 1) {
   // ---- 흩뿌리는 장식 ----
   const M = paths[0];
   for (const s of deco.scatter ?? []) {
+    if (s.type === 'peak' && data.mapId === 'frozen') continue;
     const list = [], want = Math.round(s.count * (quality < 1 ? 0.5 : 1));
     for (let t = 0; t < want * 8 && list.length < want; t++) {
       let x, z;
@@ -230,7 +239,7 @@ export function buildWorld(track, quality = 1) {
       if (big > 3) fill(x, z, big * k);
       list.push({ x, y: gridY(x, z) - 0.15, z, ry: rnd() * 6.283, k });
     }
-    root.add(instances(prefab(PROPS, s.type), list, { cast: s.type !== 'peak' && s.type !== 'fern' }));
+    root.add(vegetation(s.type, list) ?? instances(prefab(PROPS, s.type), list, { cast: s.type !== 'peak' && s.type !== 'fern' }));
   }
   if (deco.lamps) { const l = []; for (let s = 20, i = 0; s < M.length - 10; s += deco.lamps.every, i++) { const d = (i % 2 ? 1 : -1) * (M.wall + 0.9), q = track.at(0, s, d); if (!q.struct && roadGap(q.x, q.z) > 0.3) l.push({ x: q.x, y: q.y - 0.1, z: q.z, ry: q.h + (d > 0 ? Math.PI : 0) }); } root.add(instances(prefab(PROPS, deco.lamps.type), l)); }
 

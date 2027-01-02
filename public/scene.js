@@ -3,6 +3,7 @@ import { wrap } from '/shared/track.js';
 import { buildWorld } from './render/world.js';
 import { buildCar, poseCar } from './render/vehicles.js';
 import { createWeather, createSpray } from './render/weather.js';
+import { environmentMap } from './render/materials.js';
 
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -12,14 +13,25 @@ export function createScene(canvas, track, { quality = 1, color } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality >= 1, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, quality >= 1 ? 1.5 : 1);
   renderer.setPixelRatio(ratio);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = .98;
   renderer.shadowMap.enabled = quality >= 1;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.4, 2400);
+  const environment = environmentMap(renderer, L); scene.environment = environment.texture; scene.environmentIntensity = .7;
   const c = document.createElement('canvas'); c.width = 2; c.height = 128; const g2 = c.getContext('2d'), gr = g2.createLinearGradient(0, 0, 0, 128);
   gr.addColorStop(0, L.sky); gr.addColorStop(0.55, L.horizon); gr.addColorStop(1, data.weatherConfig.fog); g2.fillStyle = gr; g2.fillRect(0, 0, 2, 128);
   scene.background = new THREE.CanvasTexture(c); scene.background.colorSpace = THREE.SRGBColorSpace;
+  let disposed = false;
+  const panorama = data.mapId === 'frozen' ? new THREE.TextureLoader().load('/img/alpine-panorama.webp', texture => {
+    if (disposed) return texture.dispose();
+    texture.mapping = THREE.EquirectangularReflectionMapping; texture.colorSpace = THREE.SRGBColorSpace;
+    scene.background.dispose(); scene.background = texture;
+  }) : null;
   scene.add(new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemi));
   const sun = new THREE.DirectionalLight(L.sun, L.sunPower), dir = new THREE.Vector3(...L.sunDir);
-  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.14;
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
+  sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, far: 220 });
   scene.add(sun, sun.target);
   const world = buildWorld(track, quality); scene.add(world.root);
@@ -58,7 +70,21 @@ export function createScene(canvas, track, { quality = 1, color } = {}) {
     bump(v) { if (!calm) shake = v; },
     setColor(c2) { if (c2) car.body.material.color.set(c2); },
     restart() { camH = camY = null; world.blockers.forEach(b => { b.p = 0; }); world.obstacles.forEach(h => { h.p = 0; }); },
-    dispose() { ro.disconnect(); scene.traverse(o => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); }); renderer.dispose(); },
+    dispose() {
+      disposed = true; ro.disconnect();
+      const materials = new Set(), textures = new Set();
+      scene.traverse(o => {
+        o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose();
+        for (const material of o.material ? [o.material].flat() : []) materials.add(material);
+      });
+      for (const material of materials) {
+        // Cached world materials and prefabs are shared between races.
+        if (!material.userData.vehicle && !material.map && !material.bumpMap) continue;
+        for (const value of Object.values(material)) if (value?.isTexture && value !== environment.texture) textures.add(value);
+        material.dispose();
+      }
+      textures.forEach(texture => texture.dispose()); scene.background?.dispose(); panorama?.dispose(); environment.dispose(); renderer.dispose();
+    },
     /** 메인 화면용: 차가 코스를 달리고 카메라가 주위를 돈다 */
     attract(dt, { side = 1 } = {}) {
       t += dt;

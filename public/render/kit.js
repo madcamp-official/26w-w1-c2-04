@@ -32,6 +32,9 @@ export class Geo {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    const uv = [];
+    for (let i = 0; i < this.pos.length; i += 3) uv.push(this.pos[i] / 6, this.pos[i + 2] / 6);
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
     return g;
   }

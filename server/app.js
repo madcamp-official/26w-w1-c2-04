@@ -12,7 +12,7 @@ import { Matchmaker } from './matchmaking.js';
 import { createApi, sameOrigin } from './api.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
@@ -91,6 +91,6 @@ export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data'
   const prune = setInterval(() => db.prune(), 3600e3);
 
   await new Promise((ok, no) => { server.once('error', no); server.listen(port, ok); });
-  if (!quiet) { console.log(`\n  셋이서 한 대\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
+  if (!quiet) { console.log(`\n  Who's Driving?\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
   return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(() => { db.close(); ok(); }, 30); }); server.closeAllConnections(); }) };
 }

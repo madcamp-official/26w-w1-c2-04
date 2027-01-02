@@ -38,7 +38,7 @@ export function lobby() {
     left && el('p', { className: 'notice' }, '매칭됐어요. ', left, '초 안에 준비를 눌러 주세요.'),
     el('div', { className: `teams n${r.teams}` }, Array.from({ length: r.teams }, (_, t) => team(t))),
     el('section', { className: 'mapsec' }, el('h2', { textContent: '맵' }),
-      host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : m ? el('div', { className: 'mapone' }, el('img', { src: `img/${m.mapId}.jpg`, alt: '' }), el('div', {}, el('strong', { textContent: m.name }), el('p', {}, level(m.level), ` ${m.difficulty}, ${m.estimate}`), el('p', { textContent: m.description })), route(m.mapId)) : el('p', { textContent: '출발할 때 서버가 네 맵 중 하나를 무작위로 골라요.' }),
+      host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : m ? el('div', { className: 'mapone' }, el('div', { className: `map-preview photo-${m.mapId}`, role: 'img', 'aria-label': m.name }), el('div', {}, el('strong', { textContent: m.name }), el('p', {}, level(m.level), ` ${m.difficulty}, ${m.estimate}`)), route(m.mapId)) : el('p', { textContent: '무작위 트랙' }),
       host && custom && el('div', { className: 'row' }, r.mode !== 'practice' && select('공개', [['private', '코드나 링크로만'], ['public', '공개 목록에 표시']], r.visibility, visibility => cfg({ visibility })), select('모드', Object.entries(MODE), r.mode, mode => cfg({ mode })), r.mode === 'versus' && select('제한 시간', LIMIT, r.timeLimit, v => cfg({ timeLimit: +v }))),
       !(host && custom) && r.mode === 'versus' && el('p', { textContent: `제한 시간 ${r.timeLimit / 60}분` })),
     el('footer', { className: 'bar' }, el('p', { id: 'status', textContent: status }),
@@ -48,5 +48,5 @@ export function lobby() {
 }
 export function loading() {
   const r = S.room, m = mapOf(r.mapId);
-  return el('main', { className: 'loading', style: `background-image:linear-gradient(#15231fb0,#15231ff0),url(img/${r.mapId}.jpg)` }, el('h1', { textContent: m?.name ?? '' }), route(r.mapId), el('p', { textContent: '모두 맵을 불러오면 함께 출발해요.' }), el('ul', {}, r.members.map(x => el('li', { className: x.loaded ? 'ok' : '' }, person(x), el('span', { textContent: x.loaded ? '도착' : '불러오는 중' })))));
+  return el('main', { className: `loading loading-${r.mapId}` }, el('h1', { textContent: m?.name ?? '' }), route(r.mapId), el('p', { textContent: 'LOADING' }), el('ul', {}, r.members.map(x => el('li', { className: x.loaded ? 'ok' : '' }, person(x), el('span', { textContent: x.loaded ? '준비 완료' : '로딩 중' })))));
 }

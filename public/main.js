@@ -1,11 +1,11 @@
 // 화면 전환과 서버 메시지 연결
-import { S, $, el, toast, txt, settings, getTrack, MAPS } from './app/ui.js';
+import { S, $, el, toast, txt, settings } from './app/ui.js';
 import { net, connect, send } from './app/net.js';
 import { nav, screens } from './app/menu.js';
 import { lobby, loading } from './app/lobby.js';
 import { result, pages } from './app/records.js';
 import * as race from './app/race.js';
-import { createScene } from './scene.js';
+import { siteHeader, siteFooter } from './app/home.js';
 import { initAudio, setVolume } from './audio.js';
 
 const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
@@ -14,19 +14,16 @@ setVolume(settings.volume);
 addEventListener('pointerdown', initAudio); addEventListener('keydown', initAudio, { once: true });
 
 // ---------- 메인 화면 배경 ----------
-let bg = null, bgT = 0, bgTimer = null;
 function background(on) {
   document.body.classList.toggle('hasbg', on);
-  if (!on) { clearTimeout(bgTimer); bgTimer = null; bg?.dispose(); bg = null; $('bg').replaceChildren(); return; }
-  if (bg || bgTimer || !settings.menu3d) return;
-  bgTimer = setTimeout(() => { bgTimer = null; const c = el('canvas'); $('bg').replaceChildren(c); try { bg = createScene(c, getTrack(MAPS[0].mapId), { quality: settings.quality === 'low' ? 0.5 : 1 }); } catch { $('bg').replaceChildren(); } }, 120);
 }
-(function loop(now) { requestAnimationFrame(loop); if (!bg || now - bgT < 30) return; const dt = Math.min(0.05, (now - bgT) / 1000); bgT = now; const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; bg.attract(calm && bg.drawn ? 0 : dt, { side: innerWidth > 800 ? -1 : 0 }); bg.drawn = true; })(0);
 
 // ---------- 화면 ----------
 function show(name, node, key = null) {
   const focus = document.activeElement?.id, same = document.body.dataset.screen === name, y = $('page').scrollTop;
-  document.body.dataset.screen = name; if (node) $('page').replaceChildren(node); else $('page').replaceChildren();
+  document.body.dataset.screen = name;
+  if (node) $('page').replaceChildren(['home', 'loading'].includes(name) ? node : el('div', { className: 'app-shell' }, siteHeader(name), node, siteFooter()));
+  else $('page').replaceChildren();
   if (same) { $('page').scrollTop = y; if (focus) $(focus)?.focus(); } else $('page').scrollTop = 0;
   shownKey = key ?? ''; background(name === 'home');
 }

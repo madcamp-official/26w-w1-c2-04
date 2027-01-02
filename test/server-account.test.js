@@ -13,7 +13,7 @@ test('계정: 게스트 → 가입 시 전적 유지, 로그인, 로그아웃, �
   assert.equal((await a.api('/api/register', { login: 'garam', password: 'short', nickname: '가람' })).status, 400);
   const r = await a.api('/api/register', { login: 'garam', password: 'longenough', nickname: '가람' });
   assert.equal(r.user.id, g.id); assert.ok(!r.user.guest);
-  const row = app.db.byLogin('GARAM'); assert.ok(!row.pass.includes('longenough'));
+  const row = await app.db.byLogin('GARAM'); assert.ok(!row.pass.includes('longenough'));
   const b = new Client(app); await b.api('/api/me');
   assert.equal((await b.api('/api/register', { login: 'Garam', password: 'longenough', nickname: '다른' })).status, 409);
   assert.equal((await b.api('/api/register', { login: 'other', password: 'longenough', nickname: '가람' })).status, 409);

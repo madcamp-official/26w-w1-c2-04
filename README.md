@@ -1,6 +1,6 @@
 # Who's Driving?
 
-세 사람이 기어(시야), 핸들, 페달을 나눠 맡아 차 한 대를 모는 온라인 협동 레이싱 게임입니다.
+세 사람이 네비게이터(시야, 부스터), 핸들(드리프트), 페달을 나눠 맡아 차 한 대를 모는 온라인 협동 레이싱 게임입니다.
 
 ## 실행
 
@@ -21,11 +21,13 @@ npm start
 
 | 역할 | 보이는 것 | 조작 |
 |---|---|---|
-| 기어 | 도로, 미니맵, 속도, 기어, 미션 | Q/E 기어, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
-| 핸들 | 핸들 각도, 좌우 이탈 경고, 암호 앞 두 자리 | A/D, 드래그 |
-| 페달 | 속도계, 회전수, 기어, 암호 뒤 두 자리 | W/S, 터치 |
+| 네비게이터 | 도로, 미니맵, 속도, 부스터, 미션 | E 부스터, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
+| 핸들 | 핸들 각도, 좌우 이탈 경고, 암호 앞 두 자리 | A/D, 드래그, 스페이스 드리프트 (혼자 연습할 때는 Shift) |
+| 페달 | 속도계, 회전수, 기어, 암호 뒤 두 자리 | W/S, 터치. 변속은 자동, 멈춘 뒤 S를 계속 누르면 후진 |
 
 숫자 키는 빠른 외침, M은 소리입니다.
+
+드리프트로 게이지를 채우면 부스터가 생기고(최대 2개), 네비게이터가 써서 2.2초 동안 가속합니다. 계산은 모두 서버가 합니다.
 
 ## 기준
 
@@ -87,7 +89,7 @@ test/     자동 테스트
 | role, team, swap, ready | `role` / `team` / `to` / `v` |
 | config, start | 방장 전용 |
 | loaded | `version` (맵 버전이 다르면 거절) |
-| steer, pedal, gear, act, reset | 주행 입력. 자기 역할만 |
+| steer, drift, pedal, boost, act, reset | 주행 입력. 자기 역할만 |
 | call, cover, again, ping | 외침, 빈 역할 이어받기, 다시 하기, 지연 측정 |
 
 보내는 메시지: `hello, room, left, queue, load, start, resume, s`(초당 30회, 역할별로 다른 내용)`, call, result, error, replaced, stale, pong`
@@ -100,8 +102,16 @@ npm run test:online   # 네 맵을 WebSocket 조작만으로 완주 (약 4분)
 npm run test:load 30  # 3대3 방 30개, 180명 접속
 ```
 
+## 그래픽
+
+- `public/render/look.js`: 맵별 햇빛, 안개, 재질, 가로수. 그림에만 쓰는 값이라 바꿔도 기록과 리플레이는 그대로입니다.
+- `materials.js` 텍스처와 하늘, `vehicles.js` 차량, `vegetation.js` 나무, `buildings.js` KAIST 건물, `world.js` 지형과 길.
+- 설정에서 높음, 중간, 낮음을 고를 수 있습니다. 해상도, 그림자, 나무 거리, 입자 수만 달라지고 물리와 통신은 같습니다.
+- 텍스처와 모델은 그 맵을 열 때만 받습니다.
+
 ## 출처
 
 - KAIST 맵의 도로와 건물: © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). 게임용으로 지름길, 장애물, 높낮이를 바꿨습니다.
 - 글꼴: Barlow Condensed, Pretendard, Saira Semi Condensed (SIL OFL 1.1, `public/fonts`)
 - three.js, ws (MIT)
+- 텍스처, 모델, KAIST 사진: [ASSETS_LICENSES.md](ASSETS_LICENSES.md)

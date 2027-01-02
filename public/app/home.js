@@ -93,7 +93,7 @@ export function raceHome() {
           el('div', { className: 'hero-controls' }, weather, sound, el('button', { className: 'icon-button', onclick: cycle(-1), 'aria-label': '이전 트랙' }, icon('left')), el('button', { className: 'icon-button', onclick: cycle(1), 'aria-label': '다음 트랙' }, icon('chevron'))))),
       el('section', { className: 'crew-strip', 'aria-label': '협동 레이싱 역할' },
         el('div', { className: 'crew-strip-intro' }, el('b', { textContent: 'CONTROLS' })),
-        [['01', 'gear', '기어', 'Q / E'], ['02', 'wheel', '핸들', 'A / D'], ['03', 'pedal', '페달', 'W / S']].map(([n, i, t, keys]) => el('div', { className: 'crew-role' }, el('small', { textContent: n }), icon(i), el('span', {}, el('b', { textContent: t }), el('small', { textContent: keys }))))),
+        [['01', 'pin', '네비게이터', 'E 부스터'], ['02', 'wheel', '핸들', 'A / D · 드리프트'], ['03', 'pedal', '페달', 'W / S']].map(([n, i, t, keys]) => el('div', { className: 'crew-role' }, el('small', { textContent: n }), icon(i), el('span', {}, el('b', { textContent: t }), el('small', { textContent: keys }))))),
       el('section', { className: 'track-section', 'aria-labelledby': 'tracks-title' },
         el('div', { className: 'section-heading' }, el('h2', { id: 'tracks-title', textContent: 'SELECT TRACK' }), filters),
         trackGrid,

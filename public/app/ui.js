@@ -17,9 +17,9 @@ export const when = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric',
 export const S = { user: null, lan: [], room: null, queue: null, screen: 'home', result: null, resultOpen: false, online: false, pendingJoin: null };
 
 export const ROLES = {
-  nav: { name: '기어', full: '기어와 시야', job: '변속 · 경로 안내', desc: '도로 · 미니맵 · 장애물 미션', keys: 'Q / E 변속 · C 시점 · R 복귀' },
-  steer: { name: '핸들', full: '핸들', job: '조향', desc: '핸들 각도 · 도로 이탈 경고', keys: 'A / D 조향 · 마우스 드래그' },
-  pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동', desc: '속도 · RPM · 변속 시 악셀 해제', keys: 'W 가속 · S 브레이크' },
+  nav: { name: '네비게이터', full: '네비게이터', job: '경로 안내 · 부스터', desc: '도로 · 미니맵 · 장애물 미션 · 부스터 발동', keys: 'E 부스터 · C 시점 · R 복귀' },
+  steer: { name: '핸들', full: '핸들', job: '조향 · 드리프트', desc: '핸들 각도 · 도로 이탈 경고 · 드리프트로 부스터 충전', keys: 'A / D 조향 · 스페이스 드리프트 · 마우스 드래그' },
+  pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동', desc: '속도 · RPM · 자동 변속', keys: 'W 가속 · S 브레이크, 멈춘 뒤 계속 누르면 후진' },
 };
 export const MODE = { coop: '3인 협동', versus: '3대3 대전', practice: '연습' };
 export const TEAM = [{ name: '레드', color: '#d9482b' }, { name: '블루', color: '#3c7cc4' }];
@@ -57,5 +57,5 @@ export async function copy(text, done) {
   toast(done);
 }
 const SAVED = JSON.parse(localStorage.getItem('settings') ?? '{}');
-export const settings = { volume: 0.5, quality: 'high', menu3d: true, ...SAVED };
+export const settings = { volume: 0.5, quality: 'medium', menu3d: true, camera: !matchMedia('(prefers-reduced-motion:reduce)').matches, ...SAVED };
 export const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));

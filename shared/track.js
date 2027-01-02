@@ -37,10 +37,12 @@ export const PHYSICS = {
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const lerp = (a, b, f) => a + (b - a) * f;
 
+// 주행 규칙이 바뀌면 올린다. 예전 규칙으로 세운 기록과 섞이지 않게 버전에 함께 들어간다
+const RULES = 2;
 export function mapVersion(data) {
   let h = 2166136261;
   for (const c of JSON.stringify(data)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return `${data.version}-${(h >>> 0).toString(16)}`;
+  return `${data.version}.${RULES}-${(h >>> 0).toString(16)}`;
 }
 
 /** 완만한 언덕들의 합. 지형 렌더링과, roadFollows 맵의 도로 높이가 같은 함수를 쓴다. */

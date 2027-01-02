@@ -56,7 +56,8 @@ function load(d) {
     const r = S.room, me = r?.members.find(m => m.id === S.user.id); if (r?.state !== 'LOADING' || !me) return;
     if (race.trackVersion(d.mapId) !== d.version) return on.stale();
     try { race.stop(); race.prepare(d.mapId, me.roles, me.team, r.mode); } catch (e) { console.error(e); toast('3D 화면을 만들지 못했어요. 브라우저의 하드웨어 가속을 확인해 주세요.', 5000); return; }
-    send({ t: 'loaded', version: d.version });
+    const room = r.id ?? r.code; // 받는 동안 방이 바뀌었으면 보내지 않는다
+    race.ready().then(() => { if (S.room?.state === 'LOADING' && (S.room.id ?? S.room.code) === room) send({ t: 'loaded', version: d.version }); });
   }, 60);
 }
 const on = net.on = {

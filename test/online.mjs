@@ -11,10 +11,11 @@ await Promise.all(MAPS.filter(m => !only || m.mapId === only).map(async ({ mapId
   await until(() => nav.room.state === 'PLAYING', '출발', 8000); const g = app.rooms.of(nav.user.id).match.teams[0].game; let n = 0, ps = '', dropped = false;
   while (!nav.log.some(m => m.t === 'result')) {
     await sleep(33); n++;
-    const shifts = [], probe = Object.assign(Object.create(Object.getPrototypeOf(g)), g, { shift: d => shifts.push(d) }); drive(probe, { top: 21 }); const i = probe.input;
+    const probe = Object.assign(Object.create(Object.getPrototypeOf(g)), g); drive(probe, { top: 21 }); const i = probe.input;
     steer.send({ t: 'steer', v: +i.steer.toFixed(3) }); const p = `${i.thr}${i.brk}`; if (p !== ps) { ps = p; pedal.send({ t: 'pedal', thr: i.thr, brk: i.brk }); }
-    if (shifts.length && n % 4 === 0) nav.send({ t: 'gear', d: shifts[0] });
-    const m = nav.s?.m; // 미션은 서버가 기어 담당에게 보내 준 정보만으로 푼다
+    if (n % 90 === 0) { steer.send({ t: 'drift', on: true }); setTimeout(() => steer.send({ t: 'drift', on: false }), 300); }
+    if (nav.s?.boosts && n % 30 === 0) nav.send({ t: 'boost' });
+    const m = nav.s?.m; // 미션은 서버가 네비게이터에게 보내 준 정보만으로 푼다
     if (m && !m.lock && n % 5 === 0) {
       if (m.type === 'horn') nav.send({ t: 'act', v: 1 }); else if (n % 15 === 0 && m.type === 'timing') nav.send({ t: 'act', v: m.zone }); else if (n % 15 === 0 && m.type === 'arrows') nav.send({ t: 'act', v: m.seq[m.n] });
       else if (n % 15 === 0 && m.type === 'code') nav.send({ t: 'act', v: +((steer.s.codeA ?? '') + (pedal.s.codeB ?? ''))[m.n] });

@@ -8,6 +8,9 @@ export const GEARS = {
 const TRIGGER = 200;       // 장애물 몇 m 앞에서 미션이 시작되는가
 const HORN_GOAL = 14, TIMING_GOAL = 3, ZONE = 0.2, LOCK = 0.7;
 const RESET_PENALTY = 3;
+// 드리프트와 부스터. 드리프트는 핸들, 가속은 페달, 부스터는 도로가 보이는 네비게이터가 맡는다
+export const DRIFT = { enter: 9, exit: 6, steer: 0.25, yaw: 1.45, bite: 0.2, charge: 0.5, keep: 0.75 };
+export const BOOST = { max: 2, time: 2.2, acc: 8, top: 1.25 };
 const GRAVITY = 10;        // 점프가 시원하도록 체공 시간을 넉넉히 둔 값
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toward = (v, t, m) => v + clamp(t - v, -m, m);
@@ -27,29 +30,53 @@ export class Game {
     Object.assign(this, {
       x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
       path, s, d, prog: s, spot: p, cp: 0, lastRoadY: p.y,
-      input: { steer: 0, thr: 0, brk: 0 }, steer: 0, thr: 0, brk: 0,
-      gear: 0, rpm: 0.15, shiftT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
+      input: { steer: 0, thr: 0, brk: 0, drift: false }, steer: 0, thr: 0, brk: 0,
+      gear: 1, rpm: 0.15, shiftT: 0, drift: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
       phase: 'countdown', cd: 3, time: 0,
       solved: track.blockers.map(() => false), hit: track.obstacles.map(() => false),
       mission: null, events: [], trace: [], traceT: 0, splits: [],
-      stats: { crash: 0, grind: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
+      stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
     });
   }
 
   emit(e) { this.events.push(e); }
   int(n) { return Math.floor(this.rng() * n); }
 
-  shift(dir) {
-    if (this.phase === 'finished' || (dir !== 1 && dir !== -1)) return;
-    const g = clamp(this.gear + dir, -1, 5);
-    if (g === this.gear) return;
-    if ((g === -1 && this.v > 3) || (this.gear === -1 && this.v < -3)) return this.emit('deny');
-    // 악셀을 밟은 채 변속하면 기어가 갈린다: 페달 담당과 호흡이 필요한 지점
-    const grind = this.thr > 0.35 && Math.abs(this.v) > 3;
-    this.gear = g;
-    this.shiftT = grind ? 1.0 : 0.22;
-    if (grind) this.stats.grind++;
-    this.emit(grind ? 'grind' : 'shift');
+  /** 자동 변속. 멈춘 채 브레이크를 계속 밟으면 후진, 악셀을 밟으면 다시 전진한다 */
+  autoGear(dt) {
+    const top = this.track.physics.topSpeed;
+    if (this.gear < 0) { if (this.thr > 0.1 && this.v > -0.6) this.gear = 1; return; }
+    this.backT = this.brk > 0.5 && this.thr < 0.1 && this.v < 0.4 ? this.backT + dt : 0;
+    if (this.backT > 0.35) { this.gear = -1; this.backT = 0; return; }
+    if (this.shiftT > 0) return;
+    if (this.gear < 5 && this.v > GEARS[this.gear].max * top * 0.88) this.gear++;
+    else if (this.gear > 1 && this.v < GEARS[this.gear - 1].max * top * 0.72) this.gear--;
+    else return;
+    this.shiftT = 0.12;
+    this.emit('shift');
+  }
+
+  /** 드리프트: 누르고 꺾으면 차가 옆으로 흐르며 게이지가 차고, 가득 차면 부스터가 하나 생긴다 */
+  stepDrift(dt) {
+    const on = this.input.drift && !this.air && this.hold <= 0;
+    if (!this.drift) {
+      if (on && this.v > DRIFT.enter && Math.abs(this.steer) > DRIFT.steer) { this.drift = Math.sign(this.steer); this.stats.drift++; this.emit('drift'); }
+      return;
+    }
+    if (!on || this.v < DRIFT.exit) { this.drift = 0; return; }
+    if (this.boosts >= BOOST.max) { this.gauge = 0; return; }
+    this.gauge += DRIFT.charge * clamp(Math.abs(this.lat) / 4, 0, 1) * (this.offRoad ? 0.4 : 1) * dt;
+    if (this.gauge >= 1) { this.gauge = 0; this.boosts++; this.emit('charged'); }
+  }
+
+  /** 모아 둔 부스터를 하나 쓴다 */
+  boost() {
+    if (this.phase !== 'race' || this.hold > 0) return;
+    if (!this.boosts || this.boostT > 0) return this.emit('empty');
+    this.boosts--;
+    this.boostT = BOOST.time;
+    this.stats.boost++;
+    this.emit('boost');
   }
 
   reset() {
@@ -66,7 +93,7 @@ export class Game {
 
   place(path, s, event) {
     const p = this.track.at(path, s);
-    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false });
+    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false, gear: 1, drift: 0, boostT: 0 });
     this.prog = this.track.progOf(path, s);
     this.hold = RESET_PENALTY;   // 시간을 더하는 대신 실제로 멈춰 세운다. 기록과 결승 통과 순서가 어긋나지 않는다
     this.stats[event]++;
@@ -87,9 +114,9 @@ export class Game {
     this.steer = toward(this.steer, this.input.steer, dt * 8 * this.track.physics.steer);
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
-    for (const k of ['shiftT', 'oilT', 'resetT', 'hold']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT']) this[k] = Math.max(0, this[k] - dt);
 
-    if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else this.drive(dt);
+    if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else { this.autoGear(dt); this.stepDrift(dt); this.drive(dt); }
     this.collide();
     this.checkpoint();
     this.stepMission(dt);
@@ -110,35 +137,43 @@ export class Game {
     if (!this.air) this.offRoad = off;
     const sf = SURFACES[this.spot.surface];
     let a = 0, rpm = 0.15 + 0.85 * this.thr;
-    if (this.gear !== 0) {
-      const g = GEARS[this.gear], dir = Math.sign(this.gear), max = g.max * phy.topSpeed, r = this.v * dir / max;
+    // 후진 중에는 브레이크 페달이 뒤로 가는 힘, 악셀이 제동이 된다
+    const back = this.gear < 0, gas = back ? this.brk : this.thr, stop = back ? this.thr : this.brk, boost = this.boostT > 0 && !back;
+    {
+      const g = GEARS[this.gear], dir = Math.sign(this.gear), max = g.max * phy.topSpeed * (boost ? BOOST.top : 1), r = this.v * dir / max;
       rpm = clamp(r, 0.15, 1.12);
       if (this.shiftT <= 0 && !this.air) {
         if (r >= 1) a -= dir * Math.min(9, (r - 1) * max * 2);
-        else a += dir * this.thr * g.acc * phy.accel * sf.acc * power(Math.max(0, r), this.gear);
-        if (this.thr < 0.05 && r > 0) a -= dir * 0.8;
+        else a += dir * gas * g.acc * phy.accel * sf.acc * power(Math.max(0, r), this.gear);
+        if (gas < 0.05 && r > 0) a -= dir * 0.8;
       }
+      // 부스터는 악셀과 따로 밀어 준다
+      if (boost && !this.air && this.v < GEARS[5].max * phy.topSpeed * BOOST.top) a += BOOST.acc * Math.max(0.6, sf.acc);
     }
     this.rpm = toward(this.rpm, rpm, dt * 4);
     if (!this.air) {
       const slope = 9.8 * phy.slope * this.spot.grade * Math.cos(this.h - this.spot.h);
       // 멈춘 차가 저절로 굴러가지 않을 만큼은 바퀴가 잡아 준다
-      if (Math.abs(this.v) > 0.3 || this.thr > 0) a -= slope;
+      if (Math.abs(this.v) > 0.3 || gas > 0) a -= slope;
       this.v += a * dt;
       const av = Math.abs(this.v);
-      const resist = (0.35 + 0.0009 * av * av + phy.brake * Math.sqrt(sf.g) * this.brk + (off ? phy.offroadDrag : sf.drag) * av) * dt;
+      const resist = (0.35 + 0.0009 * av * av + phy.brake * Math.sqrt(sf.g) * stop + (off ? phy.offroadDrag : sf.drag) * av) * dt;
       this.v -= Math.sign(this.v) * Math.min(av, resist);
     }
     const grip = this.oilT > 0 ? 3 : off ? Math.min(phy.offroadGrip, phy.grip * sf.g) : phy.grip * sf.g;
     const speed = Math.abs(this.v);
     const yaw = (speed < 0.01 ? 0 : Math.min(speed * 0.23, grip / speed)) * (this.air ? 0.2 : 1);
-    const turn = this.steer * Math.sign(this.v) * yaw * dt;
+    // 드리프트 중에는 들어간 방향으로 계속 말려 들어가고, 반대로 꺾으면 펴진다
+    const wheel = this.drift ? clamp(this.drift * 0.35 + this.steer * 0.75, -1, 1) * DRIFT.yaw : this.steer;
+    const turn = wheel * Math.sign(this.v) * yaw * dt;
     this.h = wrap(this.h - turn);
     if (phy.bite) {
       // 차체는 돌았지만 속도 벡터는 그대로다. 옆 방향 성분은 노면이 잡아 줄 때까지 남는다
-      const c = Math.cos(turn), s = Math.sin(turn), v = this.v;
+      const c = Math.cos(turn), s = Math.sin(turn), v = this.v, before = this.lat;
       this.v = v * c + this.lat * s;
-      this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1) * dt));
+      this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1) * (this.drift ? DRIFT.bite : 1) * dt));
+      // 미끄러지며 잃는 속도의 일부는 앞으로 돌려줘, 드리프트가 손해만 되지 않게 한다
+      if (this.drift) this.v += (Math.hypot(v, before) - Math.hypot(this.v, this.lat)) * DRIFT.keep;
     }
     const sh = Math.sin(this.h), ch = Math.cos(this.h);
     this.x += (sh * this.v - ch * this.lat) * dt;
@@ -297,7 +332,7 @@ export class Game {
   view(roles) {
     const nav = roles.includes('nav'), steer = roles.includes('steer'), pedal = roles.includes('pedal');
     const r = (v, n = 3) => +v.toFixed(n);
-    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), shifting: this.shiftT > 0.25, hold: r(this.hold, 1), cp: this.cp, ratio: r(this.ratio) };
+    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), cp: this.cp, ratio: r(this.ratio) };
     const m = this.mission;
     if (nav) {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });

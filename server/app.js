@@ -2,7 +2,7 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat as fileStat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { openDb } from './db.js';
@@ -12,13 +12,13 @@ import { Matchmaker } from './matchmaking.js';
 import { createApi, sameOrigin } from './api.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
-const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
+const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/vendor/jsm/': 'node_modules/three/examples/jsm', '/': 'public' };
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
-const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'gear', 'act', 'reset']);
+const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset']);
 
-export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data', 'game.db'), quiet = false } = {}) {
+export async function startServer({ port = 3000, host, dbFile = path.join(ROOT, 'data', 'game.db'), quiet = false } = {}) {
   const db = openDb(dbFile), auth = createAuth(db), socks = new Map(), profiles = new Map();
   const name = id => { let p = profiles.get(id); if (!p) { const u = db.user(id); p = { id, nickname: u?.nickname ?? '?', avatar: u?.avatar ?? 0, guest: !!u?.guest }; profiles.set(id, p); } return p; };
   const stat = { loopMs: 0, loopMax: 0, late: 0, ticks: 0, sent: 0, bytes: 0, rtt: [], rejected: 0, started: Date.now() };
@@ -28,10 +28,11 @@ export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data'
   };
   const rooms = new RoomManager(db, hub), queue = new Matchmaker(rooms, hub);
   const realPort = () => server.address()?.port ?? port;
-  const lan = () => Object.values(os.networkInterfaces()).flat().filter(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.') && !VIRTUAL_MAC.test(a.mac)).sort((a, b) => (b.address === HOTSPOT) - (a.address === HOTSPOT)).map(a => `http://${a.address}:${realPort()}`);
+  const lan = () => host === '127.0.0.1' ? [] : Object.values(os.networkInterfaces()).flat().filter(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.') && !VIRTUAL_MAC.test(a.mac)).sort((a, b) => (b.address === HOTSPOT) - (a.address === HOTSPOT)).map(a => `http://${a.address}:${realPort()}`);
   const metrics = () => { const r = [...stat.rtt].sort((a, b) => a - b), t = process.memoryUsage(); return { uptime: Math.round((Date.now() - stat.started) / 1000), connections: socks.size, rooms: rooms.rooms.size, playing: [...rooms.rooms.values()].filter(x => x.match && !x.match.over).length, loopAvgMs: +stat.loopMs.toFixed(2), loopMaxMs: +stat.loopMax.toFixed(2), lateTicks: stat.late, ticks: stat.ticks, messagesSent: stat.sent, bytesSent: stat.bytes, rejectedInputs: stat.rejected, rttMedian: r.length ? r[r.length >> 1] : null, rttP95: r.length ? r[Math.floor(r.length * 0.95)] : null, heapMb: Math.round(t.heapUsed / 1e6) }; };
   const api = createApi({ db, auth, rooms, queue, metrics, lan, onProfile: u => { profiles.delete(u.id); const r = rooms.of(u.id); if (r) rooms.broadcast(r); } });
-  const ipOf = req => req.socket.remoteAddress ?? '';
+  // 같은 기기의 터널(cloudflared)을 거쳐 온 요청만 실제 접속자 주소 헤더를 믿는다
+  const ipOf = req => { const ip = req.socket.remoteAddress ?? '', via = req.headers['cf-connecting-ip']; return via && /^(127\.|::1$|::ffff:127\.)/.test(ip) ? String(via).slice(0, 45) : ip; };
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'same-origin'); res.setHeader('x-frame-options', 'DENY');
@@ -40,8 +41,12 @@ export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data'
       let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
       const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
       if (!file.startsWith(base + path.sep)) throw new Error('outside');
-      const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
-    } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
+      const st = await fileStat(file); if (!st.isFile()) throw new Error('not a file');
+      const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, cache = p.startsWith('/fonts/') ? 'public, max-age=2592000' : 'no-cache';
+      res.setHeader('etag', etag); res.setHeader('cache-control', cache);
+      if (String(req.headers['if-none-match'] ?? '').replace(/^W\//, '') === etag) { res.writeHead(304); return res.end(); }
+      const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8' }); res.end(body);
+    } catch { if (!res.headersSent) res.writeHead(404, { 'cache-control': 'no-store' }); res.end('not found'); }
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
@@ -90,7 +95,7 @@ export async function startServer({ port = 3000, dbFile = path.join(ROOT, 'data'
   const beat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); } }, 15000);
   const prune = setInterval(() => db.prune(), 3600e3);
 
-  await new Promise((ok, no) => { server.once('error', no); server.listen(port, ok); });
+  await new Promise((ok, no) => { server.once('error', no); server.listen({ port, host }, ok); });
   if (!quiet) { console.log(`\n  Who's Driving?\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
   return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(() => { db.close(); ok(); }, 30); }); server.closeAllConnections(); }) };
 }

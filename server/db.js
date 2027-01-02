@@ -49,6 +49,9 @@ export function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;');
   db.exec(SCHEMA);
+  // 드리프트·부스터 횟수는 나중에 더한 열이라, 예전 DB에도 붙여 준다 (grinds는 수동 변속 시절 기록)
+  const cols = new Set(db.prepare('PRAGMA table_info(match_results)').all().map(c => c.name));
+  for (const c of ['drifts', 'boosts']) if (!cols.has(c)) db.exec(`ALTER TABLE match_results ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
   const now = () => Date.now(), stmts = new Map();
   const q = sql => stmts.get(sql) ?? stmts.set(sql, db.prepare(sql)).get(sql);
   const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -92,7 +95,7 @@ export function openDb(file) {
         for (const t of teams) {
           q('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay));
           const s = t.stats;
-          q('INSERT INTO match_results VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, s.grind, s.miss, JSON.stringify(t.splits));
+          q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost);
           for (const e of t.events) q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]);
         }
         const rating = u => q('SELECT rating FROM user_statistics WHERE user_id = ?').get(u).rating;

@@ -10,7 +10,7 @@ export function initAudio() {
   osc.connect(filt); osc2.connect(filt); filt.connect(eng); eng.connect(master);
   osc.start(); osc2.start();
 }
-// 엔진음은 세 사람 모두에게 들린다. 계기판이 없어도 변속 시점을 귀로 알 수 있다.
+// 엔진음은 세 사람 모두에게 들린다. 속도와 자동 변속이 귀로 전해진다.
 export function engine(rpm, on) {
   if (!ctx) return;
   const t = ctx.currentTime, f = 38 + rpm * 120;
@@ -40,8 +40,8 @@ function noise(dur, freq, vol = 0.5) {
 }
 const FX = {
   crash: () => noise(0.6, 900, 0.9), wall: () => noise(0.35, 1400, 0.6), cone: () => noise(0.12, 2500, 0.4),
-  oil: () => tone(900, 0.5, 'sine', 0.15, 300), grind: () => { noise(0.5, 5000, 0.4); tone(140, 0.5, 'sawtooth', 0.15, 90); },
-  shift: () => noise(0.05, 1800, 0.4), deny: () => tone(150, 0.15), horn: () => { tone(415, 0.14); tone(523, 0.14); },
+  oil: () => tone(900, 0.5, 'sine', 0.15, 300), drift: () => noise(0.45, 3200, 0.28),
+  shift: () => noise(0.04, 1200, 0.12), empty: () => tone(150, 0.15), charged: () => { tone(988, 0.09, 'triangle', 0.3); setTimeout(() => tone(1319, 0.2, 'triangle', 0.3), 80); }, boost: () => { noise(1.4, 1500, 0.7); tone(160, 1.2, 'sawtooth', 0.12, 620); }, horn: () => { tone(415, 0.14); tone(523, 0.14); },
   tick: () => tone(880, 0.08, 'triangle', 0.25), miss: () => tone(170, 0.3, 'sawtooth', 0.15, 110),
   mission: () => { tone(660, 0.12, 'triangle', 0.3); setTimeout(() => tone(880, 0.2, 'triangle', 0.3), 130); },
   solve: () => [523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.3), i * 90)),

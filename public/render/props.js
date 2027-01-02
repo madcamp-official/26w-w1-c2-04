@@ -13,7 +13,7 @@ export const PROPS = {
   // 황무지
   mesa: g => { const c = ['#a54a2a', '#b85a34', '#c86f43', '#a54a2a', '#d08753']; let y = -3; [[15, 7], [13.5, 5], [12.2, 6], [10.4, 4], [9.4, 3]].forEach(([r, h], i) => { g.cyl(r * 0.93, r, h, c[i], hash(i) * 1.4, y + h / 2, hash(i, 3) * 1.4, [0, i * 0.5, 0], 9); y += h; }); return g; },
   redrock: g => g.rock(1.5, '#b2542f', 0, 0.7, 0, [1, 1.2, 0.9], [0.4, 0.3, 0]).rock(0.9, '#c76b40', 1.3, 0.4, 0.5, [1, 0.8, 1.1], [0, 1, 0.3]),
-  cactus: g => g.cyl(0.26, 0.3, 3, '#5f7a3c', 0, 1.5, 0, [0, 0, 0], 7).cyl(0.18, 0.18, 0.9, '#6d8a45', 0.55, 1.6, 0, [0, 0, 1.57], 6).cyl(0.18, 0.18, 1.1, '#6d8a45', 0.95, 2.1, 0, [0, 0, 0], 6).cyl(0.16, 0.16, 0.7, '#6d8a45', -0.45, 1.2, 0, [0, 0, 1.57], 6).cyl(0.16, 0.16, 0.8, '#6d8a45', -0.75, 1.55, 0, [0, 0, 0], 6),
+  cactus: g => g.cyl(0.26, 0.3, 3, '#586443', 0, 1.5, 0, [0, 0, 0], 12).cyl(0.18, 0.18, 0.9, '#616d49', 0.55, 1.6, 0, [0, 0, 1.57], 6).cyl(0.18, 0.18, 1.1, '#616d49', 0.95, 2.1, 0, [0, 0, 0], 6).cyl(0.16, 0.16, 0.7, '#616d49', -0.45, 1.2, 0, [0, 0, 1.57], 6).cyl(0.16, 0.16, 0.8, '#616d49', -0.75, 1.55, 0, [0, 0, 0], 6),
   deadtree: g => g.cyl(0.12, 0.28, 3.4, '#5b4232', 0, 1.7, 0, [0, 0, 0.1], 5).cyl(0.06, 0.12, 1.8, '#5b4232', 0.6, 2.8, 0, [0, 0, -0.8], 4).cyl(0.06, 0.1, 1.5, '#6b503d', -0.6, 2.5, 0.2, [0.3, 0, 0.9], 4),
   ruin: g => { const c = '#b39a7c', d = '#9a8267'; g.box(7, 4.4, 0.5, c, 0, 2.2, -3).box(0.5, 3, 6, d, -3.3, 1.5, 0).box(0.5, 5.4, 2.4, c, 3.3, 2.7, -1.8).box(2.2, 1.4, 0.55, c, -2.2, 5, -3).box(1.3, 1.5, 0.6, '#4b382c', 0.8, 2.3, -2.95).box(1.3, 1.5, 0.6, '#4b382c', -1.5, 2.3, -2.95); for (let i = 0; i < 5; i++) g.box(0.9, 0.5, 0.7, d, hash(i) * 5 - 2.5, 0.25, hash(i, 2) * 4 - 1, 0, i, 0.2); return g.box(0.1, 2, 0.1, '#8a4a2a', 3.2, 6.2, -1, 0, 0, 0.2).box(0.1, 1.4, 0.1, '#8a4a2a', 3.4, 6, -2.2, 0.2); },
   pylon: g => tower(g, 11, '#8f4b2b').box(7, 0.2, 0.3, '#7a3f25', 0, 10.4, 0, 0, 0, 0.16).box(1.4, 1, 1.4, '#a65f35', 0, 11.3, 0),
@@ -43,22 +43,30 @@ const OB = {
   log: g => g.cyl(0.5, 0.58, 4.9, '#6a4a2e', 0, 0.5, 0, [0, 0, 1.57], 8).cyl(0.51, 0.51, 0.1, '#c79f6c', 2.45, 0.5, 0, [0, 0, 1.57], 8).cyl(0.14, 0.2, 1.1, '#6a4a2e', -0.9, 1.1, 0, [0.3, 0, 0.4], 5).ball(0.5, '#4b8a45', 0.7, 0.95, 0, [1.4, 0.35, 0.8]),
 };
 const cache = new Map();
-export const prefab = (table, type, palette = {}) => { const k = `${table === OB}${type}${palette.rock ?? ''}${palette.accent ?? ''}`; if (!cache.has(k)) cache.set(k, table[type](new Geo(), palette).build()); return cache.get(k); };
+/** lift: 텍스처 재질과 곱할 때 정점색을 흰색 쪽으로 들어 올리는 비율 */
+export const prefab = (table, type, palette = {}, lift = 0) => {
+  const k = `${table === OB}${type}${palette.rock ?? ''}${palette.accent ?? ''}${lift}`;
+  if (!cache.has(k)) { const g = table[type](new Geo(), palette).build({ smooth: 0.75 }), c = g.attributes.color; if (lift) for (let i = 0; i < c.array.length; i++) c.array[i] += (1 - c.array[i]) * lift; cache.set(k, g); }
+  return cache.get(k);
+};
+/** 소품 → [재질 이름, 텍스처 크기, 색 들어 올림] */
+export const PROP_LOOK = { ruin: ['plaster', 4, 0.55], pylon: ['rust', 2, 0.5], cabin: ['planks', 2.6, 0.45], hut: ['planks', 2.4, 0.45], deadtree: ['bark', 1.6, 0.4], log: ['bark', 2, 0.5], crate: ['planks', 1.4, 0.5], scrap: ['rust', 2.2, 0.55], logs: ['bark', 2, 0.5], rocks: ['greyrock', 3, 0.5], snow: ['snow', 4, 0.6], drift: ['snow', 4, 0.6] };
 export const OBSTACLE_PROPS = OB;
 
 // ---- 미션 장애물: update(p, t)를 돌려준다. p 0=막힘 → 1=해결됨 ----
 const beast = ({ body, dark, w = 0.9, h = 0.9, l = 1.9, leg = 0.8, neck = 0, horn = 0, tail = 0 }) => () => {
   const g = new Geo(), y = leg + h / 2;
-  g.box(w, h, l, body, 0, y, 0).box(w * 1.04, h * 0.5, l * 0.35, dark, 0, y + h * 0.15, l * 0.15).box(w * 0.3, neck + 0.2, w * 0.3, body, 0, y + h * 0.4 + neck / 2, l * 0.45).box(w * 0.55, h * 0.55, l * 0.36, dark, 0, y + h * 0.45 + neck, l * 0.6);
-  for (const x of [-1, 1]) { for (const z of [-1, 1]) g.box(w * 0.2, leg, w * 0.2, dark, x * w * 0.35, leg / 2, z * l * 0.36); if (horn) g.cone(0.08, horn, '#d8cdb2', x * w * 0.2, y + h * 0.75 + neck + horn / 2, l * 0.52, 5, [-0.5, 0, 0]); }
-  if (tail) g.box(w * 0.22, w * 0.22, tail, body, 0, y, -l / 2 - tail / 2, 0.2);
+  g.ball(1, body, 0, y, 0, [w * 0.56, h * 0.58, l * 0.54]).ball(1, body, 0, y + h * 0.06, l * 0.3, [w * 0.5, h * 0.56, l * 0.26]).ball(1, dark, w * 0.12, y + h * 0.12, -l * 0.12, [w * 0.5, h * 0.5, l * 0.24]);
+  g.cyl(w * 0.2, w * 0.3, neck + h * 0.6, body, 0, y + h * 0.35 + neck / 2, l * 0.5, [0.6, 0, 0], 10).ball(1, body, 0, y + h * 0.5 + neck, l * 0.62, [w * 0.27, h * 0.27, l * 0.17]).ball(1, dark, 0, y + h * 0.42 + neck, l * 0.76, [w * 0.18, h * 0.17, l * 0.1]);
+  for (const x of [-1, 1]) { for (const z of [-1, 1]) g.cyl(w * 0.12, w * 0.075, leg + h * 0.25, body, x * w * 0.34, (leg + h * 0.25) / 2, z * l * 0.35, [0, 0, 0], 8).cyl(w * 0.08, w * 0.09, 0.09, dark, x * w * 0.34, 0.045, z * l * 0.35, [0, 0, 0], 8); g.ball(1, dark, x * w * 0.3, y + h * 0.62 + neck, l * 0.54, [w * 0.12, h * 0.06, l * 0.04]); if (horn) g.cone(0.06, horn, '#a79a80', x * w * 0.17, y + h * 0.75 + neck + horn / 2, l * 0.5, 8, [-0.6, 0, x * -0.25]); }
+  if (tail) g.cone(w * 0.16, tail, body, 0, y * 0.9, -l / 2 - tail / 2, 8, [-1.62, 0, 0]);
   return g;
 };
 const ANIMALS = {
   cows: beast({ body: '#f3efe2', dark: '#33302c' }),
   lizards: beast({ body: '#a8743c', dark: '#6f8a4a', w: 1, h: 0.55, l: 2.4, leg: 0.35, tail: 1.7 }),
   goats: beast({ body: '#e7e1d4', dark: '#6b5d50', w: 0.7, h: 0.75, l: 1.4, leg: 0.8, neck: 0.2, horn: 0.7 }),
-  monkeys: () => { const g = new Geo(); g.box(0.6, 0.9, 0.5, '#6b4528', 0, 0.95, 0, 0.15).ball(0.38, '#7d5433', 0, 1.7, 0.1).box(0.4, 0.3, 0.12, '#dcb183', 0, 1.66, 0.42); for (const s of [-1, 1]) g.box(0.17, 0.95, 0.17, '#5a3a22', s * 0.42, 0.85, 0.15, 0.3, 0, s * 0.15).box(0.2, 0.5, 0.2, '#5a3a22', s * 0.2, 0.25, 0).ball(0.14, '#dcb183', s * 0.38, 1.75, 0.08); return g.box(0.1, 1, 0.1, '#5a3a22', 0, 1, -0.5, -0.7); },
+  monkeys: () => { const g = new Geo(); g.ball(1, '#6b4528', 0, 0.95, 0, [0.32, 0.5, 0.28]).ball(0.38, '#7d5433', 0, 1.7, 0.1).box(0.4, 0.3, 0.12, '#dcb183', 0, 1.66, 0.42); for (const s of [-1, 1]) g.cyl(0.07, 0.06, 0.95, '#5a3a22', s * 0.38, 0.85, 0.15, [0.3, 0, s * 0.15], 8).cyl(0.1, 0.08, 0.55, '#5a3a22', s * 0.18, 0.27, 0, [0, 0, 0], 8).ball(0.14, '#dcb183', s * 0.38, 1.75, 0.08); return g.box(0.1, 1, 0.1, '#5a3a22', 0, 1, -0.5, -0.7); },
   geese: () => { const g = new Geo(); g.ball(0.45, '#f7f5ec', 0, 0.65, 0, [0.8, 0.75, 1.25]).cyl(0.1, 0.14, 0.7, '#f7f5ec', 0, 1.15, 0.42, [0.15, 0, 0], 6).ball(0.17, '#f7f5ec', 0, 1.52, 0.5).cone(0.08, 0.28, '#f08a2c', 0, 1.5, 0.74, 5, [1.57, 0, 0]).cone(0.2, 0.5, '#e6e2d4', 0, 0.75, -0.65, 5, [-1.3, 0, 0]); for (const s of [-1, 1]) g.box(0.07, 0.35, 0.07, '#f08a2c', s * 0.16, 0.18, 0).box(0.16, 0.04, 0.24, '#f08a2c', s * 0.16, 0.03, 0.08); return g; },
 };
 const HEAPS = {
@@ -69,7 +77,7 @@ const HEAPS = {
 };
 export const BLOCKERS = {
   horn(g, { skin, wall }) {
-    const geo = ANIMALS[skin]().build(), n = Math.ceil(wall * 2 / (skin === 'geese' ? 1.5 : 2.3)), r = rng(31);
+    const geo = ANIMALS[skin]().build({ smooth: 1.2 }), n = Math.ceil(wall * 2 / (skin === 'geese' ? 1.5 : 2.3)), r = rng(31);
     const all = Array.from({ length: n }, (_, i) => {
       const c = new THREE.Mesh(geo, MAT); c.castShadow = true;
       c.position.set(-wall + 0.8 + i * (wall * 2 - 1.6) / (n - 1), 0, i % 2 * 1.8 + r() * 0.6); c.userData = { x: c.position.x, r: r() * 6 }; g.add(c); return c;
@@ -80,9 +88,10 @@ export const BLOCKERS = {
       c.rotation.y = p > 0 ? side * Math.PI / 2 : c.userData.r + Math.sin(t + i) * 0.15; c.visible = p < 1;
     });
   },
-  arrows(g, { skin, wall }) {
+  arrows(g, { skin, wall, mats }) {
+    const look = PROP_LOOK[skin], mat = look && mats ? mats.pbr(look[0], { size: look[1] }) : MAT;
     const r = rng(17), n = Math.ceil(wall * 1.5), all = Array.from({ length: n }, (_, i) => {
-      const s = 1.05 + r() * 0.9, m = HEAPS[skin](new Geo(), s, i).mesh();
+      const s = 1.05 + r() * 0.9, geo = HEAPS[skin](new Geo(), s, i).build({ smooth: 0.75 }), m = new THREE.Mesh(geo, mat); m.castShadow = true; if (look) { const c = geo.attributes.color; for (let q = 0; q < c.array.length; q++) c.array[q] += (1 - c.array[q]) * look[2]; }
       m.position.set(-wall + 1 + i * (wall * 2 - 2) / (n - 1), skin === 'robots' ? 0.45 : s * 0.6, r() * 2.4); m.rotation.y = skin === 'logs' ? r() * 0.6 : r() * 6;
       m.userData = { p: m.position.clone(), a: r() * 2 - 1 }; g.add(m); return m;
     });

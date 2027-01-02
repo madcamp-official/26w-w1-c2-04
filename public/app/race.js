@@ -6,7 +6,7 @@ import { initAudio, engine, fx, toggleMute } from '../audio.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, getTrack, settings } from './ui.js';
 import { send } from './net.js';
 
-const KEYS = Object.keys(ROLES), GEAR = { '-1': 'R', 0: 'N' }, MAXDEG = 120;
+const KEYS = Object.keys(ROLES), gearName = g => (g < 0 ? 'R' : `D${g}`), MAXDEG = 120;
 const SURFACE = { broken: '갈라진 길', dirt: '흙길', sand: '모래', snow: '눈길', ice: '빙판', mud: '진흙', wood: '나무다리', water: '물' };
 const KMH = 200;
 let info = null, mine = [], snaps = [], offset = null, last = null, scene = null, track = null, playing = false, shown = null, replay = null, spare = [];
@@ -18,9 +18,11 @@ export function prepare(mapId, roles, teamIdx, mode) {
   track = getTrack(mapId); scene?.dispose(); scene = null;
   if (!roles.includes('nav')) return;
   const c = el('canvas', { id: 'c' }); $('canvas').replaceChildren(c);
-  scene = createScene(c, track, { quality: settings.quality === 'low' ? 0.5 : 1, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
+  scene = createScene(c, track, { quality: settings.quality, motion: settings.camera, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 export const trackVersion = mapId => getTrack(mapId).version;
+/** 맵의 텍스처와 모델이 준비될 때까지. 화면이 없는 역할은 바로 끝난다 */
+export const ready = () => scene?.ready ?? Promise.resolve();
 export function stop() { playing = false; replay = null; engine(0, false); releaseAll(); scene?.dispose(); scene = null; $('canvas').replaceChildren(); snaps = []; info = null; mine = []; }
 export const active = () => playing;
 
@@ -38,6 +40,7 @@ export function start(d, resumed = false) {
   $('replaybar').hidden = true;
   txt($('attr'), track.data.attribution ? '© OpenStreetMap' : '');
   $('roleTag').replaceChildren(mark(), el('b', { textContent: mine.length === 3 ? '모든 역할' : mine.map(r => ROLES[r].name).join(', ') || '관전' }), d.mode === 'versus' ? el('span', { className: `pill t${d.team}`, textContent: `${TEAM[d.team].name} 팀` }) : '');
+  txt($('kDrift'), has('nav') ? 'Shift' : '스페이스');
   buildLine(d.mode === 'versus'); buildCalls(); crew(); secret($('codeA'), '', ''); secret($('codeB'), '', ''); document.activeElement?.blur();
 }
 function buildLine(vs) {
@@ -76,7 +79,7 @@ export function snap(d) {
   last = d; d.ev.forEach(event); hud(d);
 }
 const SAY = {
-  crash: '쾅! 부딪혔어요', wall: '벽에 긁혔어요', oil: '기름이에요! 미끄러져요', grind: '드드득! 악셀을 떼고 변속하세요', deny: '차를 멈춰야 후진과 전진을 바꿀 수 있어요',
+  crash: '쾅! 부딪혔어요', wall: '벽에 긁혔어요', oil: '기름이에요! 미끄러져요', charged: '부스터가 하나 찼어요', empty: '부스터가 없어요. 드리프트로 채워요',
   reset: '도로로 복귀해요. 3초 멈춥니다', respawn: '마지막 체크포인트로 돌아가요. 3초 멈춥니다', solve: '길이 열렸어요', shortcut: '지름길 성공!',
 };
 const flash = (c, ms = 500) => { const g = $('game'); g.classList.remove(c); void g.offsetWidth; g.classList.add(c); setTimeout(() => g.classList.remove(c), ms); };
@@ -84,14 +87,15 @@ function event(e) {
   fx(e);
   if (SAY[e]) toast(SAY[e]);
   if (e === 'checkpoint') { flash('f-cp', 800); const n = last.cp; toast(`체크포인트 ${n}/${track.checkpoints.length}, ${track.checkpoints[n - 1]?.name ?? ''}`); }
-  if (e === 'mission' && !has('nav')) toast('앞이 막혔어요! 기어 담당이 미션 중');
+  if (e === 'mission' && !has('nav')) toast('앞이 막혔어요! 네비게이터가 미션 중');
   if (e === 'go') { txt($('big'), '출발!'); setTimeout(() => txt($('big'), ''), 900); }
+  if (e === 'boost') flash('f-boost', 900);
   if (e === 'finish') { txt($('big'), '완주!'); flash('f-fin', 2500); }
   if (e === 'crash' || e === 'wall') { scene?.bump(e === 'crash' ? 1 : 0.5); flash('f-hit'); navigator.vibrate?.(e === 'crash' ? 300 : 120); }
 }
 
 // ---------- 계기판 ----------
-$('gears').append(...[5, 4, 3, 2, 1, 0, -1].map(g => { const li = el('li', { textContent: GEAR[g] ?? g }); li.dataset.g = g; return li; }));
+const tanks = document.querySelectorAll('#game .tank i'), slots = document.querySelectorAll('#game .slots');
 const scale = (e, axis, v) => { e.style.transform = `scale${axis}(${v})`; };
 const pol = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [Math.cos(a) * r, Math.sin(a) * r].map(v => +v.toFixed(1)); };
 const arcPath = (a, b, r) => { if (a > b) [a, b] = [b, a]; return `M${pol(a, r)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${pol(b, r)}`; };
@@ -111,17 +115,21 @@ function hud(d) {
   if (d.rank) $('roleTag').dataset.rank = `${d.rank}위`; else delete $('roleTag').dataset.rank;
   const msg = d.phase === 'finished' ? (d.rival && !d.rival.done && !d.rival.out ? '완주했어요. 상대 팀을 기다려요.' : '') : d.forfeit ? '팀 전원이 나가 기권 처리됐어요.' : d.hold > 0 ? `복귀 중, ${Math.ceil(d.hold)}초` : d.rival?.done ? `상대가 ${fmt2(d.rival.time)}에 완주! ${Math.ceil(d.grace ?? 0)}초 안에 들어오세요` : low && d.phase === 'race' ? `남은 시간 ${Math.ceil(left)}초` : d.wrong ? '반대 방향이에요' : '';
   $('bar2').hidden = !msg; txt($('bar2'), msg);
+  if ('gauge' in d) {
+    for (const t of tanks) t.style.transform = `scaleX(${d.boost > 0 ? d.boost / 2.2 : d.boosts > 1 ? 1 : d.gauge})`;
+    for (const s of slots) [...s.children].forEach((b, i) => b.classList.toggle('on', i < d.boosts));
+    const g = $('game').classList; g.toggle('drifting', !!d.drift); g.toggle('boosting', d.boost > 0); g.toggle('charged', d.boosts > 0);
+  }
   if (has('nav') && 'x' in d) {
-    for (const li of $('gears').children) li.classList.toggle('on', +li.dataset.g === d.gear);
-    $('gears').classList.toggle('shifting', d.shifting); txt($('navkmh'), d.kmh);
+    txt($('navkmh'), d.kmh);
     $('edge').classList.toggle('on', !!d.off); txt($('surface'), d.off ? '도로 밖' : SURFACE[d.surface] ?? '');
     mission(d.m);
   }
   if (has('steer')) { $('offL').classList.toggle('on', !!d.offL); $('offR').classList.toggle('on', !!d.offR); $('steerPanel').classList.toggle('slip', !!d.oil); secret($('codeA'), '암호 앞 두 자리', d.codeA); }
   if (has('pedal') && 'thr' in d) {
-    txt($('kmh'), d.kmh); txt($('pGear'), GEAR[d.gear] ?? d.gear);
+    txt($('kmh'), d.kmh); txt($('pGear'), gearName(d.gear));
     scale($('rpm').firstChild, 'X', Math.min(1, d.rpm)); $('rpm').classList.toggle('red', d.rpm > 0.82);
-    txt($('rpmNote'), d.gear === 0 ? '중립이에요. 기어를 넣어 달라고 하세요' : d.rpm > 0.82 && d.gear > 0 && d.gear < 5 ? '회전수가 높아요. 악셀을 떼고 기어를 올려 달라고 하세요' : d.rpm < 0.32 && d.gear > 1 ? '힘이 없어요. 기어를 내려 달라고 하세요' : '');
+    txt($('rpmNote'), d.gear < 0 ? '후진 중이에요. 악셀을 밟으면 다시 전진해요' : d.boost > 0 ? '부스터! 악셀을 계속 밟으세요' : d.drift ? '드리프트 중. 악셀을 밟아 속도를 지키세요' : '');
     for (const [k, v] of [['thr', d.thr], ['brk', d.brkp]]) { scale($(k).firstChild, 'Y', v); txt($(k).lastChild, `${Math.round(v * 100)}%`); $(k).classList.toggle('on', v > 0.05); }
     secret($('codeB'), '암호 뒤 두 자리', d.codeB);
   }
@@ -129,7 +137,7 @@ function hud(d) {
 function secret(e, label, code) {
   if (e.dataset.code === (code ?? '')) return;
   e.dataset.code = code ?? '';
-  e.replaceChildren(...(code && has('nav') ? [`${label} `, el('b', { className: 'num', textContent: code })] : code ? [`${label}. 기어 담당에게 불러 주세요`, el('b', { className: 'num', textContent: code }), el('button', { textContent: '화면에 띄워 주기', onclick: () => send({ t: 'call', i: 'code' }) })] : []));
+  e.replaceChildren(...(code && has('nav') ? [`${label} `, el('b', { className: 'num', textContent: code })] : code ? [`${label}. 네비게이터에게 불러 주세요`, el('b', { className: 'num', textContent: code }), el('button', { textContent: '화면에 띄워 주기', onclick: () => send({ t: 'call', i: 'code' }) })] : []));
 }
 
 // ---------- 미션 ----------
@@ -166,11 +174,11 @@ function mission(m) {
 }
 
 // ---------- 입력 ----------
-const down = new Set(), touch = { thr: false, brk: false };
-let wheel = 0, drag = null, sentSteer = null, sentPedal = '', steerAt = 0;
-function releaseAll() { down.clear(); touch.thr = touch.brk = false; drag = null; sentSteer = null; sentPedal = ''; }
+const down = new Set(), touch = { thr: false, brk: false, drift: false };
+let wheel = 0, drag = null, sentSteer = null, sentPedal = '', sentDrift = false, steerAt = 0;
+function releaseAll() { down.clear(); touch.thr = touch.brk = touch.drift = false; drag = null; sentSteer = null; sentPedal = ''; sentDrift = null; }
 // 창을 벗어나면 화면 갱신이 멈출 수 있으므로 그 자리에서 바로 놓는다
-function letGo() { releaseAll(); if (!playing || replay) return; if (has('steer')) { wheel = 0; send({ t: 'steer', v: 0 }); } if (has('pedal')) send({ t: 'pedal', thr: 0, brk: 0 }); }
+function letGo() { releaseAll(); if (!playing || replay) return; if (has('steer')) { wheel = 0; send({ t: 'steer', v: 0 }); send({ t: 'drift', on: false }); } if (has('pedal')) send({ t: 'pedal', thr: 0, brk: 0 }); }
 addEventListener('blur', letGo); document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 addEventListener('keydown', e => {
   if (!playing || replay || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
@@ -182,8 +190,7 @@ addEventListener('keydown', e => {
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(c)?.[1], m = has('nav') ? last?.m : null;
   if (digit && !(m && (m.type === 'memory' || m.type === 'code'))) { $('calls').children[digit - 1]?.click(); return; }
   if (!has('nav')) return;
-  if (c === 'KeyE') send({ t: 'gear', d: 1 });
-  if (c === 'KeyQ') send({ t: 'gear', d: -1 });
+  if (c === 'KeyE') send({ t: 'boost' });
   if (c === 'KeyR') send({ t: 'reset' });
   if (c === 'KeyC') scene?.toggleCam();
   if (!m) return;
@@ -194,7 +201,9 @@ addEventListener('keydown', e => {
   if (m.type === 'code' && digit !== undefined) act(+digit);
 });
 addEventListener('keyup', e => down.delete(e.code));
-document.querySelectorAll('[data-gear]').forEach(b => { b.onclick = () => { send({ t: 'gear', d: +b.dataset.gear }); b.blur(); }; });
+$('boostBtn').onclick = e => { send({ t: 'boost' }); e.currentTarget.blur(); };
+$('driftBtn').onpointerdown = e => { e.preventDefault(); $('driftBtn').setPointerCapture(e.pointerId); touch.drift = true; };
+$('driftBtn').onpointerup = $('driftBtn').onpointercancel = $('driftBtn').onlostpointercapture = () => { touch.drift = false; };
 $('resetBtn').onclick = e => { send({ t: 'reset' }); e.currentTarget.blur(); };
 $('camBtn').onclick = e => { scene?.toggleCam(); e.currentTarget.blur(); };
 function mute() { initAudio(); $('mute').firstChild.textContent = toggleMute() ? '소리 켜기 ' : '소리 끄기 '; }
@@ -222,6 +231,9 @@ function inputs(dt, now) {
     txt($('angDir'), full ? (wheel < 0 ? '왼쪽 끝까지' : '오른쪽 끝까지') : deg === 0 ? '가운데' : deg < 0 ? '왼쪽' : '오른쪽'); txt($('angNum'), `${Math.abs(deg)}°`);
     $('steerPanel').classList.toggle('full', full); $('kA').classList.toggle('on', l); $('kD').classList.toggle('on', r);
     const v = +wheel.toFixed(3); if (v !== sentSteer && now - steerAt > 32) { sentSteer = v; steerAt = now; send({ t: 'steer', v }); }   // 초당 30회까지만
+    // 미션에서 스페이스를 쓰는 네비게이터를 겸하면 Shift만 드리프트로 쓴다
+    const on = touch.drift || down.has('ShiftLeft') || down.has('ShiftRight') || (arrows && down.has('Space'));
+    if (on !== sentDrift) { sentDrift = on; send({ t: 'drift', on }); } $('driftBtn').classList.toggle('on', on);
   }
   if (has('pedal')) {
     const thr = touch.thr || down.has('KeyW') || (arrows && down.has('ArrowUp')) ? 1 : 0, brk = touch.brk || down.has('KeyS') || (arrows && down.has('ArrowDown')) ? 1 : 0;

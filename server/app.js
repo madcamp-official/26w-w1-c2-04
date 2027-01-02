@@ -1,3 +1,4 @@
+import { createVoiceServer } from './voice.js';
 // HTTP + WebSocket 서버 조립. 테스트에서도 같은 함수를 쓴다.
 import http from 'node:http';
 import os from 'node:os';
@@ -23,9 +24,10 @@ export async function startServer({ port = 3000, dbFile, databaseUrl = process.e
   const cacheProfile = u => { if(u) profiles.set(u.id,{id:u.id,nickname:u.nickname,avatar:u.avatar,guest:!!u.guest}); };
   const name = id => profiles.get(id) ?? {id,nickname:'?',avatar:0,guest:true};
   const stat = { loopMs: 0, loopMax: 0, late: 0, ticks: 0, sent: 0, bytes: 0, rtt: [], rejected: 0, started: Date.now() };
+  let voice;
   const hub = {
     name, online: id => socks.has(id),
-    send(id, msg, lossy = false) { const ws = socks.get(id); if (!ws || ws.readyState !== 1 || (lossy && ws.bufferedAmount > 2e5)) return; const s = JSON.stringify(msg); stat.sent++; stat.bytes += s.length; ws.send(s); },
+    send(id, msg, lossy = false) { if(['room','left','replaced'].includes(msg.t)) voice?.reconcile(); const ws = socks.get(id); if (!ws || ws.readyState !== 1 || (lossy && ws.bufferedAmount > 2e5)) return; const s = JSON.stringify(msg); stat.sent++; stat.bytes += s.length; ws.send(s); },
   };
   const rooms = new RoomManager(db, hub), queue = new Matchmaker(rooms, hub);
   const realPort = () => server.address()?.port ?? port;
@@ -45,8 +47,10 @@ export async function startServer({ port = 3000, dbFile, databaseUrl = process.e
     } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
   });
 
+  voice = createVoiceServer({server, authenticate: req=>auth.user(req), rooms, online: id=>socks.has(id), profile:name});
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   server.on('upgrade', async (req, sock, head) => {
+    if(new URL(req.url,'http://local').pathname==='/voice') return;
     try {
     sock.on('error', () => {}); const user = sameOrigin(req) ? await auth.user(req) : null;
     if (!user) return sock.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -98,5 +102,5 @@ export async function startServer({ port = 3000, dbFile, databaseUrl = process.e
 
   await new Promise((ok, no) => { server.once('error', no); server.listen(port, ok); });
   if (!quiet) { console.log(`\n  Who's Driving?\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
-  return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(async () => { try { await controls; await queue.pending; await Promise.all([...rooms.rooms.values()].map(r=>r.resultTask).filter(Boolean)); try { await rooms.persistence.flush(); } catch(e) { console.error('[shutdown persistence]',e.message); } await db.close(); } finally { ok(); } }, 30); }); server.closeAllConnections(); }) };
+  return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); voice.close(); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(async () => { try { await controls; await queue.pending; await Promise.all([...rooms.rooms.values()].map(r=>r.resultTask).filter(Boolean)); try { await rooms.persistence.flush(); } catch(e) { console.error('[shutdown persistence]',e.message); } await db.close(); } finally { ok(); } }, 30); }); server.closeAllConnections(); }) };
 }

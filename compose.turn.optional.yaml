@@ -1,0 +1,25 @@
+# NOT for the current KCLOUD policy. Only use on a separately authorized network.
+# Deliberately excluded from compose.voice.yaml.
+services:
+  coturn:
+    image: coturn/coturn:4.6.3
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/voice/start-turn.sh"]
+    environment:
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
+      TURN_REALM: ${TURN_REALM:-voice.internal}
+      TURN_PUBLIC_IP: ${TURN_PUBLIC_IP:-}
+      TURN_TLS: ${TURN_TLS:-0}
+    volumes:
+      - ./deploy/voice/start-turn.sh:/voice/start-turn.sh:ro
+      - ./deploy/voice/certs:/certs:ro
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "5349:5349/tcp"
+      - "49160-49200:49160-49200/udp"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

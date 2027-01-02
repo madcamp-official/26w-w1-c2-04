@@ -1,0 +1,11 @@
+# KCLOUD: reuse the EXISTING HTTPS/Cloudflare Tunnel -> 127.0.0.1:8000.
+# Set PORT=8000 and APP_BIND=127.0.0.1 in the VM's .env for Docker host binding.
+# No new ingress, tunnel or TURN service is started by this overlay.
+# docker compose -f compose.yaml -f compose.voice.yaml up -d --build
+services:
+  app:
+    environment:
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
+      VOICE_STUN_URLS: ${VOICE_STUN_URLS:-}
+      VOICE_TURN_URLS: ${VOICE_TURN_URLS:-}
+      VOICE_TURN_TTL: ${VOICE_TURN_TTL:-600}

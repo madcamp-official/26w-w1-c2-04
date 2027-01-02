@@ -1,0 +1,7 @@
+{$VOICE_HOST} {
+  # Internal VM: public ACME HTTP validation is not available.
+  # Trust this CA's PUBLIC root on clients; never distribute its private key.
+  tls internal
+    header Permissions-Policy "camera=(), microphone=(self)"
+    reverse_proxy app:3000
+}

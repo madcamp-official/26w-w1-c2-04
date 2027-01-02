@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script></head>
+<body><button id="join">join voice</button><button id="mic">enable mic</button><button id="unmute">unmute</button><button id="audio">resume playback</button><canvas id="canvas" style="width:640px;height:360px"></canvas>
+<script type="module">
+import {VoiceClient} from '/voice/client.js';
+window.errors=[];window.events=[];window.log=[];window.rtts=[];window.frameTimes=[];
+window.me=(await fetch('/api/me').then(r=>r.json())).user;
+window.game=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}`);
+window.voice=new VoiceClient();
+for(const t of ['error','peer-error','peer-speaking','speaking','peer-state','microphone','state'])voice.addEventListener(t,e=>{events.push({t,...e.detail});if(t==='error'||t==='peer-error')errors.push(e.detail);});
+game.onmessage=e=>{
+ const m=JSON.parse(e.data);log.push(m);
+ if(m.t==='room'){window.room=m.room;const member=room.members.find(p=>p.id===me.id);voice.setGameContext({userId:me.id,roomCode:room.code,team:member.team,inRoom:true,online:true});}
+ if(m.t==='left'){window.room=null;voice.setGameContext(null);}
+ if(m.t==='pong')rtts.push(performance.now()-m.c);
+ if(m.t==='load')game.send(JSON.stringify({t:'loaded',version:m.version}));
+};
+setInterval(()=>{if(game.readyState===1)game.send(JSON.stringify({t:'ping',c:performance.now()}));},300);
+const action=fn=>async()=>{try{await fn();}catch(e){window.lastError={name:e.name,message:e.message};}};
+document.querySelector('#join').onclick=action(()=>{voice.join();return voice.resumeAudio();});
+document.querySelector('#mic').onclick=action(()=>voice.enableMicrophone());
+document.querySelector('#unmute').onclick=action(()=>voice.setMicMuted(false));
+document.querySelector('#audio').onclick=action(()=>voice.resumeAudio());
+window.renderScene=async()=>{
+ const {createScene}=await import('/scene.js'),{getTrack}=await import('/shared/maps/index.js');
+ window.scene=createScene(document.querySelector('#canvas'),getTrack('kaist'),{quality:.5});
+ let last=performance.now();function frame(now){frameTimes.push(now);if(frameTimes.length>2000)frameTimes.shift();scene.attract(Math.min(.05,(now-last)/1000));last=now;window.animation=requestAnimationFrame(frame);}window.animation=requestAnimationFrame(frame);
+};
+window.ready=true;
+</script></body></html>

@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { gzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { ALL_ROLES } from '../shared/modes.js';
-export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql', '003-solo.sql', '004-plan.sql'];
+export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql', '003-solo.sql', '004-plan.sql', '005-vehicle.sql'];
 types.setTypeParser(20, v => { const n=Number(v); if (!Number.isSafeInteger(n)) throw new Error('Integer exceeds JSON safe range'); return n; });
 const zip = promisify(gzip);
 const pack = async v => zip(JSON.stringify(v));
@@ -83,7 +83,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
         (await q("UPDATE matches SET status = 'finished', official = ?, ended_at = ? WHERE id = ?").run(official ? 1 : 0, now(), id));
         const out = new Map();
         for (const t of teams) {
-          (await q('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay)));
+          (await q('INSERT INTO match_teams (match_id, team, finished, time, checkpoints, progress, rank, outcome, replay, vehicle) VALUES (?,?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay), t.vehicle ?? null));
           const s = t.stats;
           (await q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost));
           for (const e of t.events) (await q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]));
@@ -132,11 +132,11 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
       WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit])),
     ratingBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit)),
     pointsBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit)),
-    async replay(match, team) { const r = (await q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team)); if (r) { const plan = JSON.parse(r.plan ?? 'null'); r.missions = plan?.missions ?? null; r.hazards = plan?.hazards ?? []; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
+    async replay(match, team) { const r = (await q('SELECT t.replay, t.time, t.team, t.vehicle, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team)); if (r) { const plan = JSON.parse(r.plan ?? 'null'); r.missions = plan?.missions ?? null; r.hazards = plan?.hazards ?? []; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: async match => (await q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match)),
     played: async (match, user) => !!(await q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user)),
     isRecord: async (match, team) => !!(await q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team)),
     /** 팀원 중 가장 빠른 개인 최고 기록의 주행 (고스트) */
-    async ghost(users, map, rev, gameMode = 'TRIO') { const r = (await q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(() => '?').join(',') || 'NULL'}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev, ...users)); return r ? (await this.replay(r.match_id, r.team))?.replay : null; },
+    async ghost(users, map, rev, gameMode = 'TRIO') { const r = (await q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(() => '?').join(',') || 'NULL'}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev, ...users)); return r ? await this.replay(r.match_id, r.team) : null; },
   };
 }

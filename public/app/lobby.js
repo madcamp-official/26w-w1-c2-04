@@ -3,6 +3,7 @@ import { S, $, el, person, avatar, ROLES, GAME_MODES, playable, modeOf, modeName
 import { send } from './net.js';
 import { mapCards, LIMIT } from './menu.js';
 import { icon } from './icons.js';
+import { garage } from './garage.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 
 const isLocal = /^(localhost|127\.|\[::1)/.test(location.hostname);
@@ -42,6 +43,7 @@ export function lobby() {
       host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : null,
       host && custom && el('div', { className: 'row' }, r.mode !== 'practice' && select('공개', [['private', '코드나 링크로만'], ['public', '공개 목록에 표시']], r.visibility, visibility => cfg({ visibility })), select('모드', [...Object.keys(GAME_MODES).flatMap(g => ['coop', 'versus'].filter(k => g !== 'SOLO' && playable(g, k)).map(k => [`${g}:${k}`, `${g} ${modeName(g, k)}`])), ['TRIO:practice', '연습']], `${r.gameMode}:${r.mode}`, v => { const [gameMode, mode] = v.split(':'); cfg({ gameMode, mode }); }), r.mode === 'versus' && select('제한 시간', LIMIT, r.timeLimit, v => cfg({ timeLimit: +v }))),
       !(host && custom) && r.mode === 'versus' && el('p', { textContent: `제한 시간 ${r.timeLimit / 60}분` })),
+    custom && el('section', { className: 'carsec' }, el('h2', { textContent: r.teams > 1 ? `${TEAM[me.team].name} 팀의 차` : '차' }), garage({ value: r.cars[me.team], mapId: r.mapId, color: r.mode === 'versus' ? TEAM[me.team].color : undefined, disabled: r.members.some(x => x.team === me.team && x.ready), onpick: car => send({ t: 'car', car }), note: r.members.some(x => x.team === me.team && x.ready) ? '준비를 풀면 차를 바꿀 수 있어요.' : r.mapId === 'random' && !r.cars[me.team] ? '고르지 않으면 맵에 어울리는 차로 달려요.' : null })),
     el('footer', { className: 'bar' }, el('p', { id: 'status', textContent: status }),
       r.mode !== 'practice' && el('button', { id: 'mic2', className: micOn() ? 'line on' : 'line', 'aria-pressed': String(micOn()), textContent: micOn() ? '마이크 끄기' : '마이크 켜기', onclick: toggleMic }),
       r.members.length > 1 && el('button', { id: 'ready', className: `switch ${me.ready ? 'on' : ''}`, role: 'switch', 'aria-checked': String(me.ready), disabled: !me.roles.length, textContent: me.ready ? '준비 완료' : '준비', onclick: () => send({ t: 'ready', v: !me.ready }) }),

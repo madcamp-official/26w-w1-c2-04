@@ -12,3 +12,4 @@ Created with the built-in imagegen tool for this project. The scenes are illustr
 
 Terrain, road and sky textures live in `public/assets`; their sources and licences are in `ASSETS_LICENSES.md`.
 - `role/*.webp`: screenshots rendered from this game (navigator road view, steering cockpit, driver cockpit, pedal rear wheel), used on role cards.
+- `car/*.webp`: thumbnails of the four vehicles, rendered from this game (`render/showroom.js`).

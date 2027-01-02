@@ -83,6 +83,7 @@ export function openDb(file) {
   for (const c of ['drifts', 'boosts']) if (!cols.has(c)) db.exec(`ALTER TABLE match_results ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
   gameModes(db);
   if (!db.prepare('PRAGMA table_info(matches)').all().some(c => c.name === 'plan')) db.exec('ALTER TABLE matches ADD COLUMN plan TEXT'); // migrations/004-plan.sql
+  if (!db.prepare('PRAGMA table_info(match_teams)').all().some(c => c.name === 'vehicle')) db.exec('ALTER TABLE match_teams ADD COLUMN vehicle TEXT'); // migrations/005-vehicle.sql
   const now = () => Date.now(), stmts = new Map();
   const q = sql => stmts.get(sql) ?? stmts.set(sql, db.prepare(sql)).get(sql);
   const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -124,7 +125,7 @@ export function openDb(file) {
         q("UPDATE matches SET status = 'finished', official = ?, ended_at = ? WHERE id = ?").run(official ? 1 : 0, now(), id);
         const out = new Map();
         for (const t of teams) {
-          q('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay));
+          q('INSERT INTO match_teams (match_id, team, finished, time, checkpoints, progress, rank, outcome, replay, vehicle) VALUES (?,?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay), t.vehicle ?? null);
           const s = t.stats;
           q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost);
           for (const e of t.events) q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]);
@@ -169,11 +170,11 @@ export function openDb(file) {
       WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit]),
     ratingBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit),
     pointsBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit),
-    replay(match, team) { const r = q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team); if (r) { const plan = JSON.parse(r.plan ?? 'null'); r.missions = plan?.missions ?? null; r.hazards = plan?.hazards ?? []; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
+    replay(match, team) { const r = q('SELECT t.replay, t.time, t.team, t.vehicle, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team); if (r) { const plan = JSON.parse(r.plan ?? 'null'); r.missions = plan?.missions ?? null; r.hazards = plan?.hazards ?? []; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: match => q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match),
     played: (match, user) => !!q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user),
     isRecord: (match, team) => !!q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team),
     /** 팀원 중 가장 빠른 개인 최고 기록의 주행 (고스트) */
-    ghost(users, map, rev, gameMode = 'TRIO') { const r = q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(Number).join(',') || 0}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev); return r ? this.replay(r.match_id, r.team)?.replay : null; },
+    ghost(users, map, rev, gameMode = 'TRIO') { const r = q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(Number).join(',') || 0}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev); return r ? this.replay(r.match_id, r.team) : null; },
   };
 }

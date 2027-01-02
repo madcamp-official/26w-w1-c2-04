@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/jsm/loaders/GLTFLoader.js';
 import { softParticle } from './materials.js';
+import { CODED, lugs, parts, reshape, WHEEL } from './bodies.js';
 
 const ROOT = new URL('..', import.meta.url).pathname, gltf = new GLTFLoader();
 export const AXLE = { x: 0.983, r: 0.384, front: 1.486, rear: -1.314 }, MID = (AXLE.front + AXLE.rear) / 2;
@@ -10,9 +11,9 @@ export const NEON = { own: '#00f5ff', rival: '#ff2bd6' };
 /** 맵마다 다른 도색, 차고, 흙먼지 */
 const TRIM = {
   sedan: { color: '#dfe3e6', second: '#17191c', lift: 0, dirt: 0.0, dust: '#8d8878', rough: 0.22 },
-  buggy: { color: '#c8551f', second: '#1a1715', lift: 0.13, dirt: 0.85, dust: '#b98a62', rough: 0.4, lamps: true },
-  rally: { color: '#1f5fa8', second: '#14171b', lift: 0.05, dirt: 0.55, dust: '#dfe8ef', rough: 0.25, lamps: true },
-  jeep: { color: '#4d6b2f', second: '#15170f', lift: 0.15, dirt: 0.95, dust: '#5b452f', rough: 0.45, lamps: true },
+  buggy: { color: '#c8551f', second: '#1a1715', lift: 0, dirt: 0.85, dust: '#b98a62', rough: 0.4, lamps: true },
+  rally: { color: '#1f5fa8', second: '#14171b', lift: 0.05, dirt: 0.38, dust: '#dfe8ef', rough: 0.25, lamps: true },
+  jeep: { color: '#4d6b2f', second: '#e6e3d6', lift: 0, dirt: 0.95, dust: '#5b452f', rough: 0.45, lamps: true },
 };
 export const trimOf = type => TRIM[type] ?? TRIM.sedan;
 
@@ -52,7 +53,7 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
     Signallight: () => new THREE.MeshStandardMaterial({ color: '#5a2c06', emissive: '#ff8a1c', emissiveIntensity: 0.35, roughness: 0.3 }),
     Tireside: src => { src.roughness = 0.82; src.color.set('#1b1b1c'); return src; },
     Tiretread: src => { src.roughness = 0.9; src.color.set('#19191a'); return src; },
-    Rim1: src => { src.color.set('#2b2e32'); src.metalness = 0.75; src.roughness = 0.38; return src; },
+    Rim1: src => { src.color.set(src.userData.rim ?? '#2b2e32'); src.metalness = 0.75; src.roughness = 0.38; return src; },
     Brake: src => { src.color.set('#c8480f'); src.roughness = 0.35; return src; },
   };
   const DIRTY = new Set(['Paint 1', 'Paint 2', 'Trim', 'Mechanical', 'Tireside', 'Tiretread', 'Rim1', 'Rim2']);
@@ -81,31 +82,32 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
   };
 }
 
+/** 바퀴 모델에 차종의 휠 색과 바닥 무늬를 입힌다. 바퀴 자리는 AXLE.x, r, rear다 */
+export function roll(wheel, type, lite) {
+  const W = WHEEL[type] ?? WHEEL.sedan, l = lugs(type, lite); if (l) { l.position.set(AXLE.x, AXLE.r, AXLE.rear); wheel.add(l); }
+  wheel.traverse(o => { if (o.isMesh && /^Rim/.test(o.material.name)) { o.material = o.material.clone(); o.material.userData.rim = o.material.name === 'Rim1' ? W.rim : null; } }); return wheel;
+}
+
 /** 맵 안에서 달리는 차. 모델을 받기 전에는 비어 있고, 다 받으면 그 자리에서 나타난다. 로컬 +z가 앞, +x가 왼쪽 */
-export function buildCar(type, color, { ghost = false, quality = 'high', flame = NEON.own } = {}) {
-  const g = new THREE.Group(), sway = new THREE.Group(), paint = createPaint(type, color ?? trimOf(type).color, { quality, ghost }), { T } = paint, r = AXLE.r * (T.lamps ? 1.09 : 1);
-  const own = m => { if (ghost) Object.assign(m, { transparent: true, opacity: 0.25, depthWrite: false }); return m; };
+export function buildCar(type, color, { ghost = false, lite = false, quality = 'high', flame = NEON.own } = {}) {
+  const g = new THREE.Group(), sway = new THREE.Group(), paint = createPaint(type, color ?? trimOf(type).color, { quality, ghost }), { T } = paint, W = WHEEL[type] ?? WHEEL.sedan, r = AXLE.r * W.r;
   g.add(sway); sway.visible = false;
   const wheels = [[1, AXLE.front], [-1, AXLE.front], [1, AXLE.rear], [-1, AXLE.rear]].map(([x, z]) => { const w = new THREE.Group(), spin = new THREE.Group(); w.add(spin); w.position.set(x * AXLE.x, r, z - MID); g.add(w); return { w, spin, r, side: x }; });
   const skin = { emissiveIntensity: 0.55 }; let flames = null, worn = 0;
   const car = { g, body: sway, wheels, skin, flames, length: 4.36, v: 0, acc: 0, setColor: c => c && paint.setColor(c), ready: null,
     wear(v, dt) { if (!ghost) paint.wear(worn += (v - worn) * Math.min(1, dt * 2.5)); },
     update() { for (const m of paint.get('Brakelight')) m.emissiveIntensity = skin.emissiveIntensity * 1.6; } };
-  car.ready = Promise.all([loadPart('body'), loadPart('wheel')]).then(([body, wheel]) => {
-    paint.apply(body); body.position.set(0, T.lift, -MID); sway.add(body); sway.visible = true;
-    paint.apply(wheel);
-    for (const { spin, side } of wheels) { const c = wheel.clone(); c.position.set(-AXLE.x, -AXLE.r, -AXLE.rear); const turn = new THREE.Group(); turn.add(c); turn.scale.setScalar(r / AXLE.r); if (side < 0) turn.rotation.y = Math.PI; spin.add(turn); }
+  const coded = CODED.has(type), light = lite || ghost;
+  const dress = () => { const own = parts(type); paint.apply(own); own.position.z = -MID; sway.add(own); };
+  car.ready = Promise.all([coded ? null : loadPart('body'), loadPart('wheel')]).then(([body, wheel]) => {
+    if (body) { reshape(body, type, light ? 0.045 : 0); paint.apply(body); body.position.set(0, 0, -MID); const up = new THREE.Group(); up.position.y = T.lift; up.add(body); sway.add(up); }
+    dress(); sway.visible = true; roll(wheel, type, light); paint.apply(wheel);
+    for (const { spin, side } of wheels) { const c = wheel.clone(), turn = new THREE.Group(); c.position.set(-AXLE.x, -AXLE.r, -AXLE.rear); turn.add(c); turn.scale.set(W.w, W.r, W.r); if (side < 0) turn.rotation.y = Math.PI; spin.add(turn); }
   }).catch(e => console.warn('차량 모델을 못 받음', e));
-  if (T.lamps) { // 험로용 보조등
-    const dark = own(new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.5, metalness: 0.4 })), lens = own(new THREE.MeshStandardMaterial({ color: '#f4f6ff', emissive: '#fff3d6', emissiveIntensity: 0.9, roughness: 0.15 })), bar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.16, 8).rotateZ(Math.PI / 2), dark);
-    bar.position.set(0, 1.18 + T.lift, 0.22 - MID); sway.add(bar);
-    const pod = new THREE.CylinderGeometry(0.085, 0.065, 0.09, 20).rotateX(Math.PI / 2), glass = new THREE.CircleGeometry(0.074, 20);
-    for (const x of [-0.42, -0.14, 0.14, 0.42]) { const p = new THREE.Mesh(pod, dark), l = new THREE.Mesh(glass, lens); p.position.set(x, 1.25 + T.lift, 0.24 - MID); l.position.set(x, 1.25 + T.lift, 0.287 - MID); p.castShadow = !ghost; sway.add(p, l); }
-  }
   if (!ghost) {
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3, 5.4), new THREE.MeshBasicMaterial({ color: '#000000', map: softParticle(), transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.renderOrder = 2; g.add(shadow);
-    car.flames = flames = exhaust(0.42 + T.lift, -1.95 - MID, flame); g.add(flames);
+    car.flames = flames = exhaust(type === 'buggy' ? 0.58 : 0.42 + T.lift, (type === 'jeep' ? -2.2 : -1.95) - MID, flame); g.add(flames);
   }
   return car;
 }

@@ -9,7 +9,7 @@ import { LOOK } from './render/look.js';
 import { CINE, coast, party, shoot } from './render/cinema.js';
 
 /** 캔버스 하나에 맵 하나. 맵이 바뀌면 dispose 후 다시 만든다. */
-export function createScene(canvas, track, { quality = 'medium', color, gates = false, missions = null, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
+export function createScene(canvas, track, { quality = 'medium', color, gates = false, missions = null, vehicle = track.data.vehicleType, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
   const calm = !motion; // 카메라 효과(출발 연출, 시야각 변화, 흔들림)를 끈 상태
   const { data } = track, look = LOOK[data.mapId] ?? LOOK.kaist, L = look.light;
   if (!['low', 'medium', 'high'].includes(quality)) quality = 'medium';
@@ -31,9 +31,10 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
   const world = buildWorld(track, mats, { gates, missions }); scene.add(world.root);
   const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = { wasteland: '#d3955a', frozen: '#f2f7fa', jungle: '#8f7355' }[data.mapId] ?? '#c9bda6'; // 길 밖의 흙먼지. 풀 색을 쓰면 연기가 초록빛이 된다
 
-  const car = buildCar(data.vehicleType, color, { quality }), ghost = buildCar(data.vehicleType, '#ffffff', { ghost: true, quality: 'low' });
-  let rival = null;
-  ghost.g.visible = false; scene.add(car.g, ghost.g);
+  const car = buildCar(vehicle, color, { quality });
+  const tall = { jeep: 0.5, buggy: 0.25 }[vehicle] ?? 0, [eyeZ, eyeY] = { jeep: [1, 1.6], buggy: [0.95, 1.42] }[vehicle] ?? [0.5, 1.75]; // 키 큰 차는 뒤 카메라를 올리고, 앞 카메라는 보닛 위에 둔다
+  let rival = null, ghost = null; // 상대와 고스트는 나타날 때 가벼운 모델로 만든다
+  scene.add(car.g);
 
   const view = { yaw: 0, pitch: 0, zoom: 1, held: false, idle: 9 }; // 마우스로 돌려 본 시점
   let film = null, base = 60, fov = 60, cockpit = false, disposed = false, shake = 0, camH = null, camY = null, t = 0, slow = 0, frames = 0;
@@ -105,19 +106,20 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
       follow(p.x, p.y, p.z, 0, 0); weather.update(dt, t % 15, camera.position); spray({ ...p, v: 13 }, dt, dust); world.lod(camera.position);
       renderer.render(scene, camera);
     },
-    render(s, dt, { trace, other, otherColor } = {}) {
+    render(s, dt, { trace, ghostCar, other, otherColor, otherCar } = {}) {
       t += dt; adapt(dt);
       if (film) { // 결승선을 느린 화면으로 지나 미끄러져 멈추고, 카메라가 차를 돌아 앞모습을 잡는다
         film.t += dt; const c = coast(film.t, film.room), q = track.at(0, track.finish + c.along), pose = { ...s, ...q, h: q.h + c.yaw, v: c.v, steer: c.drift ? -0.8 : 0, brk: film.t > 1.8 ? 1 : 0, boost: 0, drift: c.drift ? 1 : 0, air: false, lat: c.drift ? 5 : 0, off: false, surface: q.surface };
-        poseCar(car, pose, dt); world_({ ...pose, cp: track.checkpoints.length, solved: world.blockers.map(() => true), hit: [] }, dt); ghost.g.visible = false; if (rival) rival.g.visible = false;
+        poseCar(car, pose, dt); world_({ ...pose, cp: track.checkpoints.length, solved: world.blockers.map(() => true), hit: [] }, dt); if (ghost) ghost.g.visible = false; if (rival) rival.g.visible = false;
         shoot(camera, film.t, pose, film.line, calm); camera.position.y = Math.max(camera.position.y, world.gridY(camera.position.x, camera.position.z) + 0.35); fov = camera.fov;
         film.party.update(film.t, pose); follow(q.x, q.y, q.z, 0, 0); weather.update(dt, t, camera.position, pose); spray(pose, dt, dust); world.lod(camera.position); return renderer.render(scene, camera);
       }
       poseCar(car, s, dt); world_(s, dt);
       const gi = Math.floor(s.time * 10), a = trace?.[gi], b = trace?.[gi + 1];
-      ghost.g.visible = !!(a && b) && s.phase === 'race';
-      if (ghost.g.visible) { const f = s.time * 10 - gi, m = i => a[i] + (b[i] - a[i]) * f; ghost.g.position.set(m(0), m(3), m(1)); ghost.g.rotation.y = a[2] + wrap(b[2] - a[2]) * f; }
-      if (other && !rival) { rival = buildCar(data.vehicleType, otherColor, { quality, flame: NEON.rival }); scene.add(rival.g); }
+      if (trace && !ghost) { ghost = buildCar(ghostCar ?? data.vehicleType, '#ffffff', { ghost: true, quality: 'low' }); scene.add(ghost.g); }
+      if (ghost) ghost.g.visible = !!(a && b) && s.phase === 'race';
+      if (ghost?.g.visible) { const f = s.time * 10 - gi, m = i => a[i] + (b[i] - a[i]) * f; ghost.g.position.set(m(0), m(3), m(1)); ghost.g.rotation.y = a[2] + wrap(b[2] - a[2]) * f; }
+      if (other && !rival) { rival = buildCar(otherCar ?? data.vehicleType, otherColor, { quality: quality === 'high' ? 'medium' : quality, lite: true, flame: NEON.rival }); scene.add(rival.g); }
       if (rival) { rival.g.visible = !!other; if (other) poseCar(rival, { steer: 0, brk: 0, ...other }, dt); }
 
       if (camH === null) { camH = s.h; camY = s.y; }
@@ -128,12 +130,12 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
       const amp = shake * shake * 0.22, jx = Math.sin(t * 47) * amp, jy = Math.sin(t * 39 + 1) * amp, fast = Math.min(1, Math.abs(s.v) / 34);
       lens(base + (calm ? 0 : fast * fast * 9 + (s.boost > 0 ? 8 : 0)), dt);
       view.idle += view.held ? 0 : dt; if (!view.held && view.idle > 1.3 && Math.abs(s.v) > 3) { const k = Math.exp(-dt * 2.6); view.yaw *= k; view.pitch *= k; }
-      if (cockpit) { const a = camH + view.yaw, b = Math.sin(-view.pitch * 0.8) * 20; camera.position.set(s.x + fx * 0.5 + jx, camY + 1.75 + jy, s.z + fz * 0.5); camera.lookAt(s.x + Math.sin(a) * 20, camY + 1.3 + rise * 2 + b, s.z + Math.cos(a) * 20); }
+      if (cockpit) { const a = camH + view.yaw, b = Math.sin(-view.pitch * 0.8) * 20; camera.position.set(s.x + fx * eyeZ + jx, camY + eyeY + jy, s.z + fz * eyeZ); camera.lookAt(s.x + Math.sin(a) * 20, camY + 1.3 + rise * 2 + b, s.z + Math.cos(a) * 20); }
       else {
         // 출발 전 3초: 차 앞에서 시작해 옆을 지나 뒤로 돌아온다. 달릴 때는 뒤 7m에서 따라간다
         const intro = s.phase === 'countdown' && !calm && s.cd > 0.35 ? 1 - Math.min(1, (3 - s.cd) / 2.5) : 0, e = intro * intro * (3 - 2 * intro), turn = Math.min(1, Math.abs(view.yaw) / 1.2 + Math.abs(view.pitch)), a = camH + Math.PI - e * 2.5 + view.yaw, D = (7.1 - e * 1.1) * view.zoom * Math.cos(Math.max(0, view.pitch) * 0.85), X = Math.sin(a) * D, Z = Math.cos(a) * D, far = 9 * (1 - e) ** 3 * (1 - turn);
-        const y = Math.max(camY + 3.05 * (0.55 + view.zoom * 0.45) - e * 1.75 - rise * 0.5 + Math.sin(view.pitch) * 7.1 * view.zoom, world.gridY(s.x + X, s.z + Z) + 0.8);
-        camera.position.set(s.x + X + jx, y + jy, s.z + Z + jx); camera.lookAt(s.x + fx * far, camY + 1.15 - e * 0.3 + rise * 0.6, s.z + fz * far);
+        const y = Math.max(camY + tall * (1 - e) + 3.05 * (0.55 + view.zoom * 0.45) - e * 1.75 - rise * 0.5 + Math.sin(view.pitch) * 7.1 * view.zoom, world.gridY(s.x + X, s.z + Z) + 0.8);
+        camera.position.set(s.x + X + jx, y + jy, s.z + Z + jx); camera.lookAt(s.x + fx * far, camY + 1.15 + tall * 0.7 - e * 0.3 + rise * 0.6, s.z + fz * far);
       }
       follow(s.x, s.y, s.z, fx, fz); weather.update(dt, t, camera.position, s); spray(s, dt, dust); world.lod(camera.position);
       renderer.render(scene, camera);

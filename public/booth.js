@@ -2,7 +2,9 @@
 // 서버가 이 역할에 위치와 경로를 보내지 않으므로, 여기서 그릴 수 있는 것은 차와 바로 밑의 바닥뿐이다.
 import * as THREE from 'three';
 import { HDRLoader } from '/vendor/jsm/loaders/HDRLoader.js';
-import { AXLE, buildCar, createPaint, exhaust, loadPart, NEON, trimOf } from './render/concept.js';
+import { AXLE, buildCar, createPaint, exhaust, loadPart, NEON, roll, trimOf } from './render/concept.js';
+import { CODED, parts, reshape, WHEEL } from './render/bodies.js';
+import { createSteering } from './render/steering.js';
 import { coast, party, shoot } from './render/cinema.js';
 import { poseCar } from './render/vehicles.js';
 import { createSpray } from './render/weather.js';
@@ -69,7 +71,7 @@ export function createBooth(canvas, { kind, mapId, type, color, quality = 'mediu
 // ---------- 운전석: 카메라는 핸들과 계기판을 내려다본다. 앞유리 밖은 장면에 없다 ----------
 function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed, pedals }) {
   scene.background = new THREE.Color('#030404'); scene.environmentIntensity = 0.34; renderer.toneMappingExposure = 1.05;
-  const paint = createPaint('sedan', '#17191c', { quality, accent: '#57200b' }), L = look.light;
+  const paint = createPaint('sedan', '#17191c', { quality, accent: { sedan: '#57200b', rally: '#3a3d42', jeep: '#5b3d26', buggy: '#8a3a12' }[type] ?? '#57200b' }), L = look.light;
   // 옆창으로 드는 빛. 세기와 방향만 흔들리고, 차의 방향이나 위치는 담지 않는다
   const sun = new THREE.SpotLight(L.sun, 26, 6, 0.62, 0.75, 1.5); sun.position.set(1.7, 1.75, 0.15); sun.target.position.set(-0.1, 0.5, 1.15); sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.006; sun.shadow.camera.near = 0.3; scene.add(sun, sun.target);
   const fill = new THREE.DirectionalLight(L.sky, 0.55); fill.position.set(-1, 2, -0.6); scene.add(fill);
@@ -78,15 +80,18 @@ function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed
 
   // 계기판 화면
   const c = document.createElement('canvas'); c.width = 1024; c.height = 400; const x = c.getContext('2d'), screen = new THREE.CanvasTexture(c); screen.colorSpace = THREE.SRGBColorSpace; screen.anisotropy = 4; screen.flipY = false;
-  const pivot = new THREE.Vector3(0.001, 0.551, 1.163), axis = new THREE.Vector3(0, 0.369, -0.929).normalize(), REST = 0.262, hub = pivot.clone().addScaledVector(axis, 0.2);
+  const pivot = new THREE.Vector3(0.001, 0.551, 1.163), axis = new THREE.Vector3(0, 0.369, -0.929).normalize(), hub = pivot.clone().addScaledVector(axis, 0.2);
   const wheel = new THREE.Group(), gas = new THREE.Group(), brake = new THREE.Group(); wheel.position.copy(pivot); gas.position.set(-0.075, 0.43, 1.42); brake.position.set(0.076, 0.43, 1.4); scene.add(wheel, gas, brake);
+  // 핸들은 차마다 다르다 (steering.js). 실사 모델에서는 기둥만 쓴다
+  const turner = createSteering(type, { shadow: Q.shadow > 0 }); { const up = UP.clone().addScaledVector(axis, -axis.y).normalize(); turner.g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(up.clone().cross(axis), up, axis)); } turner.g.position.copy(axis).multiplyScalar(0.255); wheel.add(turner.g);
   const put = (root, g) => { root.position.copy(g.position).multiplyScalar(-1); g.add(root); };
   const ready = Promise.all(['cabin', 'steering', 'pedalgas', 'pedalbrake'].map(loadPart)).then(([cabin, steer, pg, pb]) => {
     for (const r of [cabin, steer, pg, pb]) { paint.apply(r); r.traverse(o => { if (o.isMesh) o.castShadow = Q.shadow > 0; }); }
     for (const m of paint.get('Dashboard')) { m.emissiveMap = screen; m.emissive.set('#ffffff'); m.emissiveIntensity = 1.5; m.map = null; m.needsUpdate = true; }
     for (const m of paint.get('Trim')) { m.color.set('#16181b'); m.roughness = 0.62; } for (const m of paint.get('Interior 1')) { m.color.set('#15171a'); m.roughness = 0.62; } for (const m of paint.get('Interior 2')) m.color.set('#121416'); for (const m of paint.get('Floormat')) m.color.set('#1b1d20');
     cabin.traverse(o => { if (o.isMesh && o.material.name === 'Dashboard') o.castShadow = false; });
-    scene.add(cabin); put(steer, wheel); put(pg, gas); put(pb, brake);
+    const old = []; steer.traverse(o => { if (o.isMesh && /SteeringWheel|Emblem/.test(o.name)) old.push(o); }); old.forEach(o => o.removeFromParent());
+    scene.add(cabin); put(steer, wheel); put(pg, gas); put(pb, brake); return turner.ready;
   });
 
   let a = 0, drawn = '', lit = 0.5, sweep = 0;
@@ -111,7 +116,7 @@ function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed
     frame(aspect) { camera.fov = aspect < 1 ? 66 : aspect < 1.5 ? 52 : 45; camera.position.set(0, 1.075, 0.5); camera.lookAt(0, pedals ? 0.545 : 0.6, 1.14); this.home = camera.position.clone(); this.q = camera.quaternion.clone(); },
     grip(w, h) { const p = hub.clone().project(camera), e = hub.clone().add(new THREE.Vector3(0.17, 0, 0)).project(camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h, r: Math.abs(e.x - p.x) / 2 * w * 1.15 }; },
     render(s, input, dt, { t, v, jx, jy, roll, eye }) {
-      a += (clamp(input.steer, -1, 1) - a) * ease(dt, 26); wheel.quaternion.copy(q0.setFromAxisAngle(axis, REST - a * TURN)); // 처음 꺾여 있던 각도를 편 뒤 돌린다
+      a += (clamp(input.steer, -1, 1) - a) * ease(dt, 26); wheel.quaternion.copy(q0.setFromAxisAngle(axis, -a * TURN));
       const press = (g, k, want, far) => { g.rotation.x += (want * far - g.rotation.x) * ease(dt, 20); void k; }; press(gas, 'thr', input.thr ?? s.thr ?? 0, 0.3); press(brake, 'brk', input.brk ?? s.brkp ?? 0, 0.24);
       cluster(s);
       // 가로수와 구조물 그늘이 실내를 훑고 지나간다
@@ -123,7 +128,7 @@ function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed
         const W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight, b = this.inset; if (b && W > 700) { toe.aspect = b.w / b.h; toe.updateProjectionMatrix(); renderer.setScissorTest(true); renderer.setScissor(b.x, H - b.y - b.h, b.w, b.h); renderer.setViewport(b.x, H - b.y - b.h, b.w, b.h); foot.intensity = 1.1; renderer.shadowMap.autoUpdate = false; renderer.render(scene, toe); renderer.shadowMap.autoUpdate = true; foot.intensity = 0.5; renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); }
       }
     },
-    dispose() { screen.dispose(); },
+    dispose() { screen.dispose(); turner.dispose(); },
     inset: null,
   };
 }
@@ -132,17 +137,17 @@ const toe = new THREE.PerspectiveCamera(38, 1.6, 0.03, 10); toe.position.set(0, 
 // ---------- 뒷바퀴: 카메라는 차 뒤쪽 아래에 붙어 있다. 바닥은 바퀴 둘레 몇 미터뿐이고 그 너머는 흐려진다 ----------
 function rearWheel({ scene, camera, renderer, look, mapId, type, color, quality, Q, made }) {
   const L = look.light, fog = new THREE.Color(look.weather.fog).multiplyScalar(0.5); scene.background = fog; scene.backgroundBlurriness = 0.55; scene.backgroundIntensity = 0.75; scene.environmentIntensity = 0.75; renderer.toneMappingExposure = L.exposure;
-  const T = trimOf(type), paint = createPaint(type, color ?? T.color, { quality }), big = T.lamps ? 1.09 : 1, r = AXLE.r * big;
+  const T = trimOf(type), paint = createPaint(type, color ?? T.color, { quality }), W = WHEEL[type] ?? WHEEL.sedan, big = W.r, r = AXLE.r * big;
   const sun = new THREE.DirectionalLight(L.sun, L.sunPower * 1.05); sun.position.set(4.2, 5, -4.6); sun.target.position.set(0.6, 0.2, -1.4); sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Q.shadow || 1, Q.shadow || 1); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 16 }); scene.add(sun, sun.target, new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemi * 0.8));
   const body = new THREE.Group(), spin = new THREE.Group(), pad = new THREE.Group(); spin.position.set(AXLE.x, r, AXLE.rear); pad.position.copy(spin.position); scene.add(body, spin, pad);
-  const ready = Promise.all(['rear', 'rearwheel'].map(loadPart)).then(([b, w]) => {
-    paint.apply(b); paint.apply(w); b.position.y = T.lift; body.add(b);
+  const ready = Promise.all([CODED.has(type) ? null : loadPart('rear'), loadPart('rearwheel')]).then(([b, w]) => {
+    if (b) { reshape(b, type); paint.apply(b); const up = new THREE.Group(); up.position.y = T.lift; up.add(b); body.add(up); } const own = parts(type); paint.apply(own); body.add(own); roll(w, type); paint.apply(w);
     const f = w.clone(); f.position.set(0, (big - 1) * AXLE.r, AXLE.front - AXLE.rear); scene.add(f); // 앞바퀴는 가장자리에만 살짝 보인다
-    w.position.set(-AXLE.x, -AXLE.r, -AXLE.rear); const turn = new THREE.Group(); turn.add(w); turn.scale.setScalar(big); spin.add(turn); spin.updateMatrixWorld(true);
+    w.position.set(-AXLE.x, -AXLE.r, -AXLE.rear); const turn = new THREE.Group(); turn.add(w); turn.scale.set(W.w, big, big); spin.add(turn); spin.updateMatrixWorld(true);
     w.traverse(o => { if (o.isMesh && o.material.name === 'Brake') o.userData.still = true; }); const still = []; w.traverse(o => { if (o.userData.still) still.push(o); }); still.forEach(o => pad.attach(o)); // 캘리퍼는 돌지 않는다
   });
   const red = new THREE.PointLight('#ff2413', 0, 3.4, 1.4); red.position.set(0.55, 0.85 + T.lift, -2.15); scene.add(red);
-  const flames = exhaust(0.24 + T.lift, -1.92); scene.add(flames); const blue = new THREE.PointLight(NEON.own, 0, 4, 1.4); blue.position.set(0.45, 0.35, -2.5); scene.add(blue);
+  const flames = exhaust(type === 'buggy' ? 0.58 : type === 'jeep' ? 0.45 : 0.24 + T.lift, type === 'jeep' ? -2.2 : -1.92); scene.add(flames); const blue = new THREE.PointLight(NEON.own, 0, 4, 1.4); blue.position.set(0.45, 0.35, -2.5); scene.add(blue);
 
   // 바닥: 달린 거리만큼 텍스처를 밀고, 한 프레임에 지나간 길이만큼 번지게 한다
   const load = new THREE.TextureLoader(), tex = new Map(), get = (n, srgb) => { if (!tex.has(n)) { const q = load.load(`${ROOT}assets/tex/${n}.webp`); q.wrapS = q.wrapT = THREE.RepeatWrapping; q.anisotropy = Q.aniso; if (srgb) q.colorSpace = THREE.SRGBColorSpace; tex.set(n, q); made.push(q); } return tex.get(n); };

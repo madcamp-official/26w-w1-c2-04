@@ -1,5 +1,6 @@
 import { wrap, SURFACES } from './track.js';
 import { blockersOf, seeded } from './missions.js';
+import { tune } from './vehicles.js';
 import { DAMAGE, EVENTS, REACH, over, touching } from './events.js';
 
 export const GEARS = {
@@ -31,8 +32,9 @@ function power(r, gear) {
 
 export class Game {
   /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), hazards: 맵 이벤트 계획, seed: 문제를 정하는 시드 */
-  constructor(track, rng = Math.random, { gates = false, missions = null, hazards = [], seed = Math.floor(rng() * 2 ** 32) } = {}) {
+  constructor(track, rng = Math.random, { gates = false, missions = null, hazards = [], vehicle = track.data.vehicleType, seed = Math.floor(rng() * 2 ** 32) } = {}) {
     this.track = track;
+    this.vehicle = vehicle; this.physics = tune(track.physics, vehicle);
     this.blockers = blockersOf(track, missions);
     this.seed = seed;
     this.hazards = hazards; this.hazardN = 0; this.hazard = null; // 다음에 올 이벤트의 번호와 지금 벌어지는 이벤트 { i, t, mask, hurt }
@@ -55,6 +57,7 @@ export class Game {
   note(e) { this.notes.push(e); }
   /** 피해를 더한다(음수면 회복). 리플레이에서도 같은 상태를 그릴 수 있게 남긴다 */
   hurt(n) {
+    if (n > 0) n *= this.physics.hurt;
     const v = clamp(this.damage + n, 0, DAMAGE.max); if (v === this.damage) return;
     if (n > 0) this.stats.damage += Math.round(v - this.damage);
     this.damage = v; this.note(`hp${Math.round(v)}`);
@@ -62,7 +65,7 @@ export class Game {
   /** 세게 부딪힌 만큼만 쌓인다. 살짝 긁히거나 벽에 붙어 달리는 동안 거듭 쌓이지 않는다 */
   bump(impact) { if (impact < DAMAGE.big || this.bumpT > 0) return; this.bumpT = 1; this.hurt(Math.min(22, impact * 0.9)); }
   /** 반 넘게 부서진 차는 최고 속도가 조금 낮다 */
-  get top() { return this.track.physics.topSpeed * (this.damage >= DAMAGE.limp ? DAMAGE.slow : 1); }
+  get top() { return this.physics.topSpeed * (this.damage >= DAMAGE.limp ? DAMAGE.slow : 1); }
   int(n) { return Math.floor(this.rng() * n); }
   /** 새 문제를 낼 때마다 난수를 그 문제 전용으로 바꾼다. 몇 번 틀렸든 다음 문제와 다른 미니게임, 상대 팀의 문제는 달라지지 않는다 */
   fresh(m) { const k = Math.floor(m.n); m.tries ??= []; m.tries[k] = (m.tries[k] ?? 0) + 1; this.rng = seeded(this.seed, 2, m.i, k, m.tries[k]); }
@@ -92,7 +95,7 @@ export class Game {
     // 손을 떼거나, 반대로 꺾어 차가 다 펴지면 끝난다. 그대로 누르고 있으면 반대쪽 드리프트로 이어진다
     if (!on || this.v < DRIFT.exit || (this.steer * this.drift < -0.3 && this.slip < 0.04)) { this.drift = 0; this.settleT = DRIFT.settle; return; }
     if (this.boosts >= BOOST.max) { this.gauge = 0; return; }
-    this.gauge += DRIFT.charge * clamp(Math.abs(this.lat) / 4, 0, 1) * (this.offRoad ? 0.4 : 1) * dt;
+    this.gauge += DRIFT.charge * this.physics.charge * clamp(Math.abs(this.lat) / 4, 0, 1) * (this.offRoad ? 0.4 : 1) * dt;
     if (this.gauge >= 1) { this.gauge = 0; this.boosts++; this.emit('charged'); }
   }
 
@@ -153,7 +156,7 @@ export class Game {
       this.emit('go');
     }
     this.time += dt;
-    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.track.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
+    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
     for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT', 'bumpT']) this[k] = Math.max(0, this[k] - dt);
@@ -177,7 +180,7 @@ export class Game {
   }
 
   drive(dt) {
-    const phy = this.track.physics, P = this.track.paths[this.path];
+    const phy = this.physics, P = this.track.paths[this.path];
     const off = !this.air && Math.abs(this.d) > P.half + 0.5;
     if (off) this.stats.off += dt;
     if (off && !this.offRoad) this.stats.offCount++;
@@ -294,7 +297,7 @@ export class Game {
   }
 
   collide() {
-    const t = this.track, P = t.paths[this.path], phy = t.physics, p = this.spot, lim = P.wall - 1.2;
+    const t = this.track, P = t.paths[this.path], phy = this.physics, p = this.spot, lim = P.wall - 1.2;
     if (Math.abs(this.d) > lim && !t.covering(this.x, this.z, this.y, 1.2, (pi, i) => pi === this.path && Math.abs(i * P.ds - this.s) < 40)) {
       const over = this.d - Math.sign(this.d) * lim;
       if (Math.abs(over) > 12) return this.respawn();

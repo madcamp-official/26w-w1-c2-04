@@ -8,10 +8,10 @@ const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : nul
 
 export class Match {
   /** teams: [[{ userId, roles }]], missions, hazards, seed: 이 경기의 미니게임과 맵 이벤트 배치. 두 팀이 같은 것을 받는다 */
-  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, cars = [], seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
     Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, hazards, seed, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, seed }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, seed, vehicle: cars[index] ?? undefined }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }
@@ -93,7 +93,7 @@ export class Match {
         const medal = finished ? medals.findIndex(m => g.time <= m) : -1;
         const points = finished ? 10 + ([30, 20, 10][medal] ?? 0) : 0;
         return {
-          team: t.index, finished, time: +g.time.toFixed(3), checkpoints: g.cp, checkpointTotal: this.track.checkpoints.length, progress: +g.ratio.toFixed(4), rank, outcome, medal, forfeit: t.forfeit, covered: t.covered,
+          team: t.index, vehicle: g.vehicle, finished, time: +g.time.toFixed(3), checkpoints: g.cp, checkpointTotal: this.track.checkpoints.length, progress: +g.ratio.toFixed(4), rank, outcome, medal, forfeit: t.forfeit, covered: t.covered,
           points: points + (outcome === 'win' ? 25 : outcome === 'loss' && !t.forfeit ? 5 : outcome === 'draw' ? 12 : 0),
           stats: { ...g.stats, top: +(g.stats.top * 3.6).toFixed(1), avg: +(g.stats.dist / Math.max(1, g.time) * 3.6).toFixed(1), off: +g.stats.off.toFixed(1) },
           splits: g.splits, replay: g.trace, events: t.events,

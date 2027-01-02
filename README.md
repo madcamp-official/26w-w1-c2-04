@@ -70,6 +70,7 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 | 황무지 | 낙석 | 표지의 초록 차선, 그림자 피하기 | 감속, 피해 25 |
 
 - 차량 피해는 0~100. 이벤트와 센 충돌(속도 7m/s 이상)로 쌓이고, 살짝 긁힌 것은 세지 않습니다. 50부터 최고 속도가 8% 낮고 흰 연기가 나며, 100이면 3초 동안 응급 수리를 하고 40으로 돌아옵니다. 탈락은 없고, 체크포인트마다 20 회복합니다.
+- 차는 세단, 랠리, 지프, 버기 네 종입니다. 능력치는 맵의 `physicsConfig`에 곱하는 배수(모두 ±8% 안, `shared/vehicles.js`)이고 부딪히는 크기는 같습니다. 대기실에서 팀원 누구나 자기 팀 차를 바꾸고(준비한 사람이 있으면 불가), 솔로는 메인 화면에서 고릅니다. 고르지 않은 팀과 자동 매칭은 맵의 원래 차로 달립니다.
 - 충돌, 부스터 부족, 미끄러짐은 알림 창 대신 화면 전체 효과와 소리로 알립니다. Windows에서 애니메이션을 꺼 두었어도 게임 안 연출은 나오며, 설정의 `주행 연출`에서 끌 수 있습니다.
 
 ## 기준
@@ -84,7 +85,7 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ## 구조
 
 ```
-shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, maps/ 맵 4종, calls.js 외침
+shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, vehicles.js 차 네 종의 배수, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
           db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 맵 3D, booth.js 운전석과 뒷바퀴 3D
@@ -101,7 +102,7 @@ test/     자동 테스트
 
 ### DB
 
-`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치, 이벤트 계획(`hazards`), 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다.
+`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치, 이벤트 계획(`hazards`), 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다. `005`가 `match_teams`에 팀이 고른 차(`vehicle`)를 더하고, 비어 있으면 맵의 원래 차로 봅니다.
 
 `users`, `sessions`, `friends`, `rooms`, `room_members`, `matches`, `match_teams`(주행 경로 포함), `match_players`(입력 기록 포함), `match_results`, `match_events`, `map_records`, `user_statistics`
 
@@ -132,6 +133,7 @@ test/     자동 테스트
 | join, leave | `code` |
 | queue, unqueue | `gameMode, mode: coop\|versus, pref` |
 | role, team, swap, ready | `role` / `team` / `to` / `v` |
+| car | `car` (`sedan`, `rally`, `jeep`, `buggy`, 또는 맵의 원래 차로 돌리는 `null`). 항상 보낸 사람의 팀에 적용 |
 | config, start | 방장 전용 |
 | loaded | `version` (맵 버전이 다르면 거절) |
 | steer, drift, pedal, boost, act, reset, open | 주행 입력. 자기 역할에 허락된 것만 |
@@ -153,7 +155,7 @@ npm run test:load 30  # 3대3 방 30개, 180명 접속
 ## 그래픽
 
 - `public/render/look.js`: 맵별 햇빛, 안개, 재질, 가로수. 그림에만 쓰는 값이라 바꿔도 기록과 리플레이는 그대로입니다.
-- `materials.js` 텍스처와 하늘, `concept.js`와 `vehicles.js` 차량, `vegetation.js` 나무와 풀(스캔한 식물 사진), `buildings.js` KAIST 건물, `world.js` 지형과 길.
+- `materials.js` 텍스처와 하늘, `concept.js`와 `vehicles.js` 차량, `bodies.js` 차종별 차체(세단·랠리는 실사 모델의 윤곽 변형, 지프·버기는 코드로 만든 차체), `steering.js` 핸들(화면 아래 그림 `img/ctl/wheel-*.webp`도 이 모델을 찍은 것), `showroom.js` 대기실 미리보기, `vegetation.js` 나무와 풀(스캔한 식물 사진), `buildings.js` KAIST 건물, `world.js` 지형과 길.
 - 설정에서 높음, 중간, 낮음을 고를 수 있습니다. 해상도, 그림자, 나무 거리, 입자 수만 달라지고 물리와 통신은 같습니다.
 - 텍스처와 모델은 그 맵을 열 때만 받습니다. 길을 못 보는 역할은 맵을 아예 만들지 않고 차의 일부만 그립니다.
 

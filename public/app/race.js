@@ -15,7 +15,7 @@ import { send } from './net.js';
 const KEYS = Object.keys(ROLES), team = () => modeOf(info?.gameMode), gearName = g => (g < 0 ? 'R' : `D${g}`), MAXDEG = 120;
 const SURFACE = { broken: '갈라진 길', dirt: '흙길', sand: '모래', snow: '눈길', ice: '빙판', mud: '진흙', wood: '나무다리', water: '물' };
 const KMH = 280, CUE = ['arrows', 'tune', 'balance'], WIRE = [['#e0402c', '빨강'], ['#2f7de0', '파랑'], ['#e9b62c', '노랑'], ['#3bb06a', '초록']]; // CUE: 방향키를 쓰는 미션
-let info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, blocks = [], playing = false, shown = null, replay = null, spare = [];
+let ride = null, info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, blocks = [], playing = false, shown = null, replay = null, spare = [];
 const has = r => mine.includes(r) || (mine.includes('solo') && (r === 'nav' || r === 'drive')), sees = roles => roles.includes('nav') || roles.includes('solo'), steers = () => has('steer') || has('drive'), drives = () => has('pedal') || has('drive');
 /** 미니맵: TRIO는 페달만, DUO는 네비게이터만 본다 */
 const boosts = () => mine.some(r => team().can[r]?.includes('boost'));
@@ -23,17 +23,17 @@ const mapped = () => (info?.gameMode === 'TRIO' ? has('pedal') : has('nav'));
 
 // ---------- 장면 ----------
 /** 맵은 네비게이터만 만든다. 나머지 역할은 운전석이나 뒷바퀴만 있는 작은 장면을 쓴다. WebGL 컨텍스트가 섞이지 않게 캔버스를 매번 새로 단다 */
-export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null) {
-  track = getTrack(mapId); blocks = blockersOf(track, missions); $('mission').dataset.map = mapId; clear();
+export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null, car = null) {
+  track = getTrack(mapId); ride = car ?? track.data.vehicleType; $('wheel').dataset.car = ride; blocks = blockersOf(track, missions); $('mission').dataset.map = mapId; clear();
   if (!roles.length) return;
   const c = el('canvas', { id: 'c' });
   backdrop(mapId);
   if (!sees(roles)) {
     const pedals = roles.includes('pedal') || roles.includes('drive'), kind = roles.includes('steer') || roles.includes('drive') ? 'cockpit' : 'wheel'; $('boothCanvas').replaceChildren(c);
-    booth = createBooth(c, { kind, mapId, type: track.data.vehicleType, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
+    booth = createBooth(c, { kind, mapId, type: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
   }
   $('canvas').replaceChildren(c);
-  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
+  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, vehicle: ride, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('canvas').replaceChildren(); $('boothCanvas').replaceChildren(); }
 export const trackVersion = mapId => getTrack(mapId).version;
@@ -47,7 +47,8 @@ export function start(d, resumed = false) {
   const changed = d.roles.join() !== mine.join(), fresh = !info || info.matchId !== d.matchId;
   info = d; mine = d.roles; replay = null;
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
-  if (track?.id !== d.mapId || want !== now || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions);
+  const car = d.cars?.[d.team] ?? null;
+  if (track?.id !== d.mapId || want !== now || (car && car !== ride) || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions, car);
   if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = $('alarm').hidden = true; }
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
@@ -355,7 +356,7 @@ function pedalMap(d, dt) { spot ??= { x: d.x, z: d.z, h: d.h }; const k = Math.h
 let closeReplay = () => {};
 /** runs: [{ team, replay:[x,z,h,y], splits, events }]. 저장된 주행 경로를 그대로 다시 그린다 */
 export function openReplay(mapId, runs, onclose) {
-  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
+  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions, runs[0].vehicle); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
   const len = (Math.max(...runs.map(r => r.replay.length)) - 1) / 10;
   replay = { runs, t: 0, len, on: true, rate: 1, wait: true }; playing = true; const run_ = replay; ready().then(() => { run_.wait = false; }); // 차와 맵이 다 뜬 뒤에 돌린다
   $('game').className = 'nav replay hasmap'; effects.clear(); $('mic').hidden = true;
@@ -381,7 +382,7 @@ function playReplay(dt) {
   const R = replay; if (R.on && !R.wait) { R.t = Math.min(R.len, R.t + dt * R.rate); R.seek.value = R.t; }
   const run = R.runs[0], t = R.t, past = run.events.filter(e => e.t <= t), n = past.filter(e => e.type === 'solve').length, cp = run.splits.filter(x => x <= t).length;
   const s = { ...pose(run, t), time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [], ...hazardAt(run, past, t) }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
-  scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color }); drawMap(s);
+  scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color, otherCar: R.runs[1]?.vehicle }); drawMap(s);
   txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), ''); health(s.dmg);
 }
 
@@ -403,7 +404,7 @@ let prev = performance.now(), gripT = 1, micT = 0;
   if (!playing || document.body.dataset.screen !== 'game') return;
   if (replay) return scene && playReplay(dt);
   inputs(dt, now);
-  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); } }
+  if (has('nav') && scene && snaps.length) { const s = sample(now); if ('x' in s) { scene.render(s, dt, { trace: info.ghost, ghostCar: info.ghostCar, otherCar: info.cars?.[1 - info.team], other: s.rival?.x !== undefined ? s.rival : undefined, otherColor: TEAM[1 - info.team].color }); if (mapped()) drawMap(s); effects.wheels(s.surface, last.kmh ?? 0, dt, s.air, !s.off); rolling(s.surface, last.kmh ?? 0, !!last.drift, s.air); ambience(track.id, scene.gust, last.kmh ?? 0); } }
   if (last) effects.paint(dt, last.phase === 'race' && last.boost > 0 ? 1 : 0);
   if (booth && last) {
     if (mapped() && 'x' in last) pedalMap(last, dt); if (last.ground) { effects.wheels(last.ground, last.kmh ?? 0, dt, false, booth.kind === 'wheel'); rolling(last.ground, last.kmh ?? 0, !!last.drift); } ambience(track.id, 0, 0);

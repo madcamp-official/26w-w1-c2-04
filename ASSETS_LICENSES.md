@@ -27,7 +27,7 @@
 
 | 게임 파일 | 원본 | 저작자 | 바꾼 점 |
 | --- | --- | --- | --- |
-| `public/assets/car/*.glb`, `public/assets/models/parked.glb` | [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick (CC BY 4.0). 바탕이 된 모델은 Unity Fan의 "Free Concept Car 004" (CC0) | 로고와 번호판을 지움, 다각형 수를 줄이고 차체·바퀴·운전석·핸들·페달로 나눔, 맵마다 다른 도색과 흙먼지 |
+| `public/assets/car/*.glb`, `public/assets/models/parked.glb` | [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | © 2024 Darmstadt Graphics Group GmbH, Eric Chadwick (CC BY 4.0). 바탕이 된 모델은 Unity Fan의 "Free Concept Car 004" (CC0) | 로고와 번호판을 지움, 다각형 수를 줄이고 차체·바퀴·운전석·핸들·페달로 나눔, 맵마다 다른 도색과 흙먼지, 실행할 때 세단·랠리의 윤곽을 바꾸고 부품을 더함. 지프·버기의 차체와 네 차의 핸들은 직접 만든 것이고 바퀴만 이 모델 |
 
 라이선스: https://creativecommons.org/licenses/by/4.0/deed.ko. 게임 안에서는 `게임 방법` 화면 아래에 표시합니다. 원본에 든 Khronos 상표는 이 라이선스에 포함되지 않아 모두 뺐습니다.
 

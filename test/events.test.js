@@ -45,7 +45,7 @@ describe('맵 이벤트와 차량 피해', { concurrency: true }, () => {
   test('피하지 않으면 정해진 피해를 한 번만 받고 느려진다', () => {
     for (const { mapId } of MAPS) {
       const t = getTrack(mapId), E = EVENTS[mapId]; let got = 0;
-      for (let seed = 0; seed < 12; seed++) for (const e of drawEvents(t, seed)) for (const v of [14, 20, 26]) { const bad = E.lanes ? laneAt(t.main.half, [-1, 0, 1].find(k => k !== e.lane)) : 0, g = before(t, e, v, bad), ev = pass(g, { ...e, len: e.len - 20 }, x => { const p = t.at(0, x.s + 9, bad); x.input = { steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(x.h - Math.atan2(p.x - x.x, p.z - x.z)), Math.cos(x.h - Math.atan2(p.x - x.x, p.z - x.z))) * 2.6)), thr: x.v < v ? 1 : 0, brk: 0, drift: false }; }); if (ev.includes(e.type)) { got++; assert.ok(g.stats.damage >= E.dmg && g.stats.damage < E.dmg + 23, `${mapId} ${g.stats.damage}`); } }
+      for (let seed = 0; seed < 12; seed++) for (const e of drawEvents(t, seed)) for (const v of [14, 20, 26]) { const bad = E.lanes ? laneAt(t.main.half, [-1, 0, 1].find(k => k !== e.lane)) : 0, g = before(t, e, v, bad), ev = pass(g, { ...e, len: e.len - 20 }, x => { const p = t.at(0, x.s + 9, bad); x.input = { steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(x.h - Math.atan2(p.x - x.x, p.z - x.z)), Math.cos(x.h - Math.atan2(p.x - x.x, p.z - x.z))) * 2.6)), thr: x.v < v ? 1 : 0, brk: 0, drift: false }; }); if (ev.includes(e.type)) { got++; assert.ok(g.stats.damage >= Math.floor(E.dmg * g.physics.hurt) && g.stats.damage < E.dmg * g.physics.hurt + 23, `${mapId} ${g.stats.damage}`); } }
       assert.ok(got > 6, `${mapId}에서 ${got}번만 맞음`);
     }
   });

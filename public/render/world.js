@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hills, SURFACES } from '/shared/track.js';
 import { Geo, Surf, LOWPOLY, hash, rng, instances, label } from './kit.js';
 import { PROPS, OBSTACLE_PROPS, PROP_LOOK, prefab } from './props.js';
+import { blockersOf } from '/shared/missions.js';
 import { BLOCKERS } from './blockers.js';
 import { canopy, desert, wildlife } from './wildlife.js';
 import { LOOK, SURFACE_LOOK } from './look.js';
@@ -20,7 +21,7 @@ const wave = (s, k = 0) => { const i = Math.floor(s), f = s - i, t = f * f * (3 
 const wave2 = (x, y, k = 0) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), h = (p, q) => hash(p + q * 57.3, k); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
 const PAVED = new Set(['asphalt', 'broken']);
 
-export function buildWorld(track, mats, { gates: barred = false } = {}) {
+export function buildWorld(track, mats, { gates: barred = false, missions = null } = {}) {
   const { data, paths } = track, { Q } = mats, T = data.terrain, pal = data.palette, deco = data.decorativeObjects, look = LOOK[data.mapId] ?? LOOK.kaist, id = data.mapId;
   const root = new THREE.Group(), rnd = rng(77), water = T.water ?? [], anim = [];
   const ground = mats.terrain(look.terrain), vegetation = createVegetation(mats, look.light.sunDir);
@@ -245,7 +246,7 @@ export function buildWorld(track, mats, { gates: barred = false } = {}) {
   const zebra = new Geo();
   for (const [e, n] of deco.crossings ?? []) {
     let best = null; for (const [pi, i] of track.near(-e, n)) { const p = paths[pi].samples[i], d = Math.hypot(p.x + e, p.z - n); if (pi === 0 && (!best || d < best[1])) best = [i, d]; }
-    if (!best || best[1] > 7 || track.blockers.some(b => Math.abs(b.s - best[0] * paths[0].ds) < 6 && b.type !== 'horn')) continue;
+    if (!best || best[1] > 7 || track.blockers.some(b => Math.abs(b.s - best[0] * paths[0].ds) < 6)) continue;
     const half = paths[0].half - 0.55; for (let d = -half; d < half - 0.3; d += 0.95) zebra.quad(pt(paths[0], best[0], d, 0.03), pt(paths[0], best[0], d + 0.48, 0.03), pt(paths[0], best[0] + 2, d + 0.48, 0.03), pt(paths[0], best[0] + 2, d, 0.03), '#e4e2da');
     for (const [k, c] of [[-2.5, -1], [4, 1]]) { const i = best[0] + Math.round(k / 2); zebra.quad(pt(paths[0], i, c < 0 ? 0.3 : -half, 0.03), pt(paths[0], i, c < 0 ? half : -0.3, 0.03), pt(paths[0], i + 0.999 | 0, c < 0 ? half : -0.3, 0.03), pt(paths[0], i + 0.999 | 0, c < 0 ? 0.3 : -half, 0.03), '#e4e2da'); }
   }
@@ -363,7 +364,7 @@ export function buildWorld(track, mats, { gates: barred = false } = {}) {
 
   // ---- 장애물 ----
   const at = (p, h) => { const g = new THREE.Group(); g.position.set(p.x, p.y, p.z); g.rotation.y = h; root.add(g); return g; };
-  const blockers = track.blockers.map(b => { const p = track.at(0, b.s), g = at(p, p.h); return { update: BLOCKERS[b.type](g, { skin: b.skin, wall: M.wall, palette: pal, mats }), p: 0, g }; });
+  const blockers = blockersOf(track, missions).map(b => { const p = track.at(0, b.s), g = at(p, p.h); return { update: BLOCKERS[b.type](g, { skin: b.skin, wall: M.wall, palette: pal, mats }), p: 0, g }; });
   const slick = mats.keep(new THREE.MeshStandardMaterial({ color: id === 'frozen' ? '#8fb6c8' : '#0b0c10', roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -12 }));
   let wreck = null; const SCAN = { rock: [ROCKS[0], 2.5, { wasteland: '#cf7f58', jungle: '#a3b08a', frozen: '#a9b8c6' }[id] ?? '#bdb5a8'], barrel: ['barrel_stove', 1.3], log: ['dead_tree_trunk', 4.9], crate: ['wooden_crate_01', 1.5], barricade: ['concrete_road_barrier_02', 1.7, null, [-0.85, 0.85]], scooter: ['scooter', 1.3], bike: ['bicycle', 1.75], snowman: ['snowman', 2.3], totem: ['totem', 2.9, '#9aa886'], tyres: ['old_tyre', 1] };
   const ICE = mats.keep(new THREE.MeshStandardMaterial({ color: '#a9d6ea', vertexColors: true, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.2 })), FLAT = { oil: '#0b0c10', blackice: '#9cc6d8', mudpit: '#3b2716' };

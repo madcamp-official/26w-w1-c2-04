@@ -1,6 +1,7 @@
 import { persistence } from './persistence.js';
 // 방과 경기 진행 상태. 상태는 서버만 바꾸며, 허용된 전환만 통과한다.
 import { MAPS, getTrack } from '../shared/maps/index.js';
+import { drawMissions } from '../shared/missions.js';
 import { Match } from './match.js';
 import { MATCH_TYPES, modeOf, playable, sizeOf } from '../shared/modes.js';
 import { UserError } from './auth.js';
@@ -170,18 +171,22 @@ export class RoomManager {
   // ---- 경기 ----
   load(room) {
     if (room.mapId === 'random') { room.picked = 'random'; room.mapId = mapIds[Math.floor(this.rng() * mapIds.length)]; }
+    // 이번 판의 배치를 정한다. 시드와 정답은 서버 밖으로 나가지 않는다
+    room.seed = Math.floor(this.rng() * 2 ** 32); room.missions = drawMissions(room.mapId, room.seed, { code: room.gameMode !== 'SOLO' });
     room.track = getTrack(room.mapId); this.go(room, 'LOADING'); room.timer = T.load; room.notice = null;
     for (const m of room.members.values()) m.loaded = false;
     this.broadcast(room);
-    for (const id of room.members.keys()) this.hub.send(id, { t: 'load', mapId: room.mapId, version: room.track.version });
+    for (const id of room.members.keys()) this.sendLoad(room, id);
   }
+  /** 길을 막는 것이 무엇인지는 도로를 보는 사람에게만 알린다 */
+  sendLoad(room, id) { const sees = room.members.get(id).roles.some(r => r === 'nav' || r === 'solo'); this.hub.send(id, { t: 'load', mapId: room.mapId, version: room.track.version, missions: sees ? room.missions : undefined }); }
   async countdown(room) {
     if (room.starting) return; room.starting = true;
     try {
     const teams = Array.from({ length: teamsOf(room) }, (_, t) => [...room.members.values()].filter(m => m.team === t));
     const limit = room.mode === 'versus' ? room.timeLimit : T.coopLimit;
-    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit });
-    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams }); room.saved = false; room.finishing = false;
+    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit, plan: { seed: room.seed, missions: room.missions } });
+    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams, missions: room.missions, seed: room.seed }); room.saved = false; room.finishing = false;
     for (const m of room.members.values()) if (!m.online) room.match.setOnline(m.userId, false);
     if (!this.rooms.has(room.code) || room.state !== 'LOADING' || ![...room.members.values()].every(m=>m.online && m.loaded)) { this.persistence.write('abortMatch', id); return; }
     room.ghosts = new Map();
@@ -193,14 +198,14 @@ export class RoomManager {
   }
   startInfo(room, userId) {
     const f = room.match.find(userId); if (!f) return {};
-    const ghost = f.player.roles.some(r => r === 'nav' || r === 'solo') && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
-    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost };
+    const sees = f.player.roles.some(r => r === 'nav' || r === 'solo'), ghost = sees && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
+    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost, missions: sees ? room.missions : undefined };
   }
   /** 재접속한 사람에게 현재 상태를 그대로 돌려준다 */
   resume(userId) {
     const room = this.of(userId); if (!room) return;
     const me = room.members.get(userId); me.online = true; me.away = 0; room.match?.setOnline(userId, true); this.broadcast(room);
-    if (room.state === 'LOADING') { me.loaded = false; this.hub.send(userId, { t: 'load', mapId: room.mapId, version: room.track.version }); }
+    if (room.state === 'LOADING') { me.loaded = false; this.sendLoad(room, userId); }
     if (LIVE.has(room.state) || room.state === 'FINISHED') this.hub.send(userId, { t: 'resume', ...this.startInfo(room, userId) });
     if (room.state === 'RESULT') this.hub.send(userId, { t: 'result', ...room.result, me: room.gains?.get(userId) ?? null });
   }

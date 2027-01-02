@@ -82,6 +82,7 @@ export function openDb(file) {
   const cols = new Set(db.prepare('PRAGMA table_info(match_results)').all().map(c => c.name));
   for (const c of ['drifts', 'boosts']) if (!cols.has(c)) db.exec(`ALTER TABLE match_results ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
   gameModes(db);
+  if (!db.prepare('PRAGMA table_info(matches)').all().some(c => c.name === 'plan')) db.exec('ALTER TABLE matches ADD COLUMN plan TEXT'); // migrations/004-plan.sql
   const now = () => Date.now(), stmts = new Map();
   const q = sql => stmts.get(sql) ?? stmts.set(sql, db.prepare(sql)).get(sql);
   const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -115,7 +116,7 @@ export function openDb(file) {
     saveMember: (room, user, team, role) => q('INSERT INTO room_members (room_id, user_id, team, role, joined_at) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET team = excluded.team, role = excluded.role, left_at = NULL').run(room, user, team, role, now()),
     dropMember: (room, user) => q('UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), room, user),
     // ---- 경기 ----
-    startMatch: m => Number(q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, now()).lastInsertRowid),
+    startMatch: m => Number(q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, plan, status, started_at) VALUES (?,?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, m.plan ? JSON.stringify(m.plan) : null, now()).lastInsertRowid),
     abortMatch: id => q("UPDATE matches SET status = 'aborted', official = 0, ended_at = ? WHERE id = ?").run(now(), id),
     /** 결과 전체를 한 트랜잭션으로 저장하고, 선수별 점수 변화를 돌려준다 */
     finishMatch({ id, gameMode = 'TRIO', official, ranked, mapId, mapRev, teams }) {
@@ -168,7 +169,7 @@ export function openDb(file) {
       WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit]),
     ratingBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit),
     pointsBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit),
-    replay(match, team) { const r = q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team); return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
+    replay(match, team) { const r = q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team); if (r) { r.missions = JSON.parse(r.plan ?? 'null')?.missions ?? null; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: match => q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match),
     played: (match, user) => !!q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user),
     isRecord: (match, team) => !!q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team),

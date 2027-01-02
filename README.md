@@ -57,6 +57,8 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ## 장애물과 미션
 
 - 맵마다 막는 것이 다릅니다. KAIST는 신호 제어함, 주차 차단기, 배달 로봇, 거위 떼, 설원은 산양, 눈사태, 설상차, 황무지는 레이저, 폭탄, 통신 방해, 정글은 덩굴, 원숭이, 석문 같은 것들입니다.
+- 막는 자리는 맵마다 여섯 곳으로 정해져 있고, 무엇이 놓이는지는 판마다 바뀝니다. 맵별 후보 여덟 종에서 여섯을 겹치지 않게 뽑고, DUO와 TRIO에는 암호가 꼭 들어갑니다. 대전 두 팀은 같은 배치와 같은 문제를 받습니다 (`shared/missions.js`).
+- 미션 창은 맵의 재질을 따릅니다. `public/ui.css`의 `#mission[data-map=…]`에서 `--m-*` 변수만 바꾸면 됩니다.
 - 미션 종류: 경적, 방향키, 타이밍, 암호, 기억, 퀴즈, 전선 자르기, 주파수 맞추기, 두더지 잡기, 균형 잡기.
 - 충돌, 부스터 부족, 미끄러짐은 알림 창 대신 화면 전체 효과와 소리로 알립니다. Windows에서 애니메이션을 꺼 두었어도 게임 안 연출은 나오며, 설정의 `주행 연출`에서 끌 수 있습니다.
 
@@ -72,7 +74,7 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ## 구조
 
 ```
-shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, maps/ 맵 4종, calls.js 외침
+shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
           db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 맵 3D, booth.js 운전석과 뒷바퀴 3D
@@ -89,7 +91,7 @@ test/     자동 테스트
 
 ### DB
 
-`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다.
+`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치와 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다.
 
 `users`, `sessions`, `friends`, `rooms`, `room_members`, `matches`, `match_teams`(주행 경로 포함), `match_players`(입력 기록 포함), `match_results`, `match_events`, `map_records`, `user_statistics`
 
@@ -107,7 +109,7 @@ test/     자동 테스트
 | GET /api/stats?gameMode=DUO\|TRIO | 통계, 맵별 기록. 기본은 TRIO |
 | GET /api/ranking?kind=time\|friends\|rating\|points&map=&gameMode= | 랭킹 |
 | GET, POST /api/friends | 목록, `{nickname, remove?}` |
-| GET /api/replay?match=&team= | 주행 경로, 이벤트 |
+| GET /api/replay?match=&team= | 주행 경로, 이벤트, 미션 배치 |
 | GET /api/metrics | 접속 수, 틱 시간, 왕복 지연, 거부한 입력 수 |
 
 ### WebSocket
@@ -127,6 +129,8 @@ test/     자동 테스트
 | call, cover, again, ping | 외침, 빈 역할 이어받기, 다시 하기, 지연 측정 |
 
 보내는 메시지: `hello, room, left, queue, load, start, resume, s`(초당 30회, 역할별로 다른 내용)`, call, rtc, result, error, replaced, stale, pong`
+
+`load`, `start`, `resume`의 `missions`는 도로를 보는 네비게이터와 솔로에게만 갑니다. 시드와 정답은 보내지 않습니다.
 
 ## 시험
 

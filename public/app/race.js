@@ -7,13 +7,14 @@ import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 import { ambience, engine, fx, hush, rolling } from '../audio.js';
 import { mixer } from './mixer.js';
 import * as effects from './effects.js';
+import { blockersOf } from '/shared/missions.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, modeOf, getTrack, mapOf, settings } from './ui.js';
 import { send } from './net.js';
 
 const KEYS = Object.keys(ROLES), team = () => modeOf(info?.gameMode), gearName = g => (g < 0 ? 'R' : `D${g}`), MAXDEG = 120;
 const SURFACE = { broken: '갈라진 길', dirt: '흙길', sand: '모래', snow: '눈길', ice: '빙판', mud: '진흙', wood: '나무다리', water: '물' };
 const KMH = 280, CUE = ['arrows', 'tune', 'balance'], WIRE = [['#e0402c', '빨강'], ['#2f7de0', '파랑'], ['#e9b62c', '노랑'], ['#3bb06a', '초록']]; // CUE: 방향키를 쓰는 미션
-let info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, playing = false, shown = null, replay = null, spare = [];
+let info = null, mine = [], snaps = [], offset = null, last = null, scene = null, booth = null, track = null, blocks = [], playing = false, shown = null, replay = null, spare = [];
 const has = r => mine.includes(r) || (mine.includes('solo') && (r === 'nav' || r === 'drive')), sees = roles => roles.includes('nav') || roles.includes('solo'), steers = () => has('steer') || has('drive'), drives = () => has('pedal') || has('drive');
 /** 미니맵: TRIO는 페달만, DUO는 네비게이터만 본다 */
 const boosts = () => mine.some(r => team().can[r]?.includes('boost'));
@@ -21,8 +22,8 @@ const mapped = () => (info?.gameMode === 'TRIO' ? has('pedal') : has('nav'));
 
 // ---------- 장면 ----------
 /** 맵은 네비게이터만 만든다. 나머지 역할은 운전석이나 뒷바퀴만 있는 작은 장면을 쓴다. WebGL 컨텍스트가 섞이지 않게 캔버스를 매번 새로 단다 */
-export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO') {
-  track = getTrack(mapId); clear();
+export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO', missions = null) {
+  track = getTrack(mapId); blocks = blockersOf(track, missions); $('mission').dataset.map = mapId; clear();
   if (!roles.length) return;
   const c = el('canvas', { id: 'c' });
   backdrop(mapId);
@@ -31,7 +32,7 @@ export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO') {
     booth = createBooth(c, { kind, mapId, type: track.data.vehicleType, color: mode === 'versus' ? TEAM[teamIdx].color : undefined, quality: settings.quality, motion: settings.motion, speed: pedals, pedals }); return;
   }
   $('canvas').replaceChildren(c);
-  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
+  scene = createScene(c, track, { quality: settings.quality, motion: settings.motion, gates: !!modeOf(gameMode).gates, missions, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('canvas').replaceChildren(); $('boothCanvas').replaceChildren(); }
 export const trackVersion = mapId => getTrack(mapId).version;
@@ -45,7 +46,7 @@ export function start(d, resumed = false) {
   const changed = d.roles.join() !== mine.join(), fresh = !info || info.matchId !== d.matchId;
   info = d; mine = d.roles; replay = null;
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
-  if (track?.id !== d.mapId || want !== now || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode);
+  if (track?.id !== d.mapId || want !== now || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions);
   if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = true; }
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
@@ -97,7 +98,7 @@ export function snap(d) {
 // 글로 된 알림 대신 화면 전체의 효과와 소리로 알린다 (effects.js)
 let blocked = false;
 function event(e) {
-  effects.show(e, track.id);
+  effects.show(e, track.id); if (e === 'tick' || e === 'miss') stamp(e === 'tick');
   if (e === 'mission') blocked = true; if (e === 'solve') blocked = false;
   if (e === 'go') { txt($('big'), 'GO'); setTimeout(() => txt($('big'), ''), 900); }
   if (e === 'finish') return curtain(true);
@@ -175,14 +176,17 @@ const helpOf = t => (t === 'code' && info.gameMode === 'SOLO' ? '아래에 적�
 const needle = () => { const p = (performance.now() / 1500) % 2; return p < 1 ? p : 2 - p; };
 const act = v => send({ t: 'act', v });
 const key = (label, v, cls = '') => el('button', { type: 'button', textContent: label, className: cls, onpointerdown: e => { e.preventDefault(); act(typeof v === 'function' ? v() : v); } });
-let mKey = '';
+let mKey = '', ink = {};
+/** 맞으면 ✓가 튀어 오르고, 틀리면 ✕가 흔들린다. 색을 구분하기 어려워도 모양과 움직임으로 알 수 있다 */
+function stamp(ok) { const e = $('mMark'); txt(e, ok ? '✓' : '✕'); e.className = ''; void e.offsetWidth; e.className = ok ? 'ok' : 'bad'; }
 function mission(m) {
   $('mission').hidden = !m;
   if (!m) { mKey = ''; return; }
   txt($('mDist'), `${m.dist} m`); $('mission').classList.toggle('lock', m.lock);
   const fresh = `${m.i}${m.q ?? ''}${m.wires ?? ''}`;
   if (mKey !== fresh) {
-    mKey = fresh; $('mission').dataset.type = m.type; txt($('mTitle'), track.data.blockers[m.i].title); txt($('mHelp'), helpOf(m.type));
+    const st = getComputedStyle($('mission')); ink = Object.fromEntries(['well', 'line', 'wave', 'ok'].map(k => [k, st.getPropertyValue(`--m-${k}`).trim()]));
+    mKey = fresh; $('mission').dataset.type = m.type; txt($('mTitle'), blocks[m.i].title); txt($('mHelp'), blocks[m.i].help ?? helpOf(m.type));
     const seq = n => el('div', { className: 'seq' }, Array.from({ length: n }, () => el('i')));
     const pad = (c, ...k) => el('div', { className: `pad ${c}` }, k);
     $('mBody').replaceChildren(...{
@@ -192,7 +196,7 @@ function mission(m) {
       memory: () => [seq(m.goal), pad('sig', ...[0, 1, 2, 3].map(k => key(k + 1, k)))],
       code: () => [seq(4), pad('ten', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(k => key(k, k)))],
       quiz: () => [el('p', { className: 'ask', textContent: m.q }), el('div', { className: 'opts' }, m.opts.map((o, k) => { const b = key('', k); b.append(el('kbd', { textContent: k + 1 }), ` ${o}`); return b; })), seq(m.goal)],
-      wires: () => [el('ol', { className: 'order' }, m.order.map(c => el('li', { style: `--w:${WIRE[c][0]}`, textContent: WIRE[c][1] }))), el('div', { className: 'wires' }, m.wires.map((c, k) => { const b = key('', k); b.style.setProperty('--w', WIRE[c][0]); b.setAttribute('aria-label', `${k + 1}번 ${WIRE[c][1]} 전선`); b.append(el('i'), el('kbd', { textContent: k + 1 })); return b; }))],
+      wires: () => [el('ol', { className: 'order' }, m.order.map(c => el('li', { style: `--w:${WIRE[c][0]}`, textContent: WIRE[c][1] }))), el('div', { className: 'wires' }, m.wires.map((c, k) => { const b = key('', k); b.style.setProperty('--w', WIRE[c][0]); b.setAttribute('aria-label', `${k + 1}번 ${WIRE[c][1]} 전선`); b.append(el('i'), el('small', { textContent: WIRE[c][1] }), el('kbd', { textContent: k + 1 })); return b; }))],
       whack: () => [el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad hit' }, [0, 1, 2, 3, 4, 5].map(k => key(k + 1, k)))],
       tune: () => [el('canvas', { className: 'scope', width: 420, height: 92 }), el('div', { className: 'band' }, el('i')), el('div', { className: 'pad' }, key('◀', 'L'), key('맞추기 (스페이스)', 'U'), key('▶', 'R')), seq(m.goal)],
       balance: () => [el('div', { className: 'level2' }, el('b'), el('i')), el('div', { className: 'gauge' }, el('i')), el('div', { className: 'pad' }, key('◀ 왼쪽', 'L'), key('오른쪽 ▶', 'R'))],
@@ -210,8 +214,8 @@ function mission(m) {
 }
 
 function scope(cv, m) { // 잡음 속에 묻힌 파형이 가까워질수록 또렷해진다
-  const c = cv.getContext('2d'), W = cv.width, H = cv.height, t = performance.now() / 1000, k = m.sig; c.fillStyle = '#04110c'; c.fillRect(0, 0, W, H); c.strokeStyle = '#1c4434'; c.lineWidth = 1; c.beginPath(); for (let x = 0; x <= W; x += 30) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 1; y < H; y += 30) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
-  c.strokeStyle = m.ok ? '#7dffb8' : '#3ccf86'; c.lineWidth = 2.5; c.beginPath(); for (let x = 0; x <= W; x += 3) c.lineTo(x, H / 2 + Math.sin(x * 0.07 + t * 9) * H * 0.38 * k * k + (Math.random() - 0.5) * H * 0.75 * (1 - k)); c.stroke();
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, t = performance.now() / 1000, k = m.sig; c.fillStyle = ink.well; c.fillRect(0, 0, W, H); c.strokeStyle = ink.line; c.lineWidth = 1; c.beginPath(); for (let x = 0; x <= W; x += 30) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 1; y < H; y += 30) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke();
+  c.strokeStyle = m.ok ? ink.ok : ink.wave; c.lineWidth = 2.5; c.beginPath(); for (let x = 0; x <= W; x += 3) c.lineTo(x, H / 2 + Math.sin(x * 0.07 + t * 9) * H * 0.38 * k * k + (Math.random() - 0.5) * H * 0.75 * (1 - k)); c.stroke();
 }
 
 // ---------- 입력 ----------
@@ -327,7 +331,7 @@ function pedalMap(d, dt) { spot ??= { x: d.x, z: d.z, h: d.h }; const k = Math.h
 let closeReplay = () => {};
 /** runs: [{ team, replay:[x,z,h,y], splits, events }]. 저장된 주행 경로를 그대로 다시 그린다 */
 export function openReplay(mapId, runs, onclose) {
-  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop'); info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
+  prepare(mapId, ['nav'], runs[0].team, runs.length > 1 ? 'versus' : 'coop', 'TRIO', runs[0].missions); /* 그 경기에 놓였던 배치 그대로 */ info = { team: runs[0].team, mode: 'replay', gameMode: 'TRIO' }; mine = ['nav'];
   const len = (Math.max(...runs.map(r => r.replay.length)) - 1) / 10;
   replay = { runs, t: 0, len, on: true, rate: 1, wait: true }; playing = true; const run_ = replay; ready().then(() => { run_.wait = false; }); // 차와 맵이 다 뜬 뒤에 돌린다
   $('game').className = 'nav replay hasmap'; effects.clear(); $('mic').hidden = true;

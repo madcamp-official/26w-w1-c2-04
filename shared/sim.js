@@ -1,4 +1,5 @@
 import { wrap, SURFACES } from './track.js';
+import { blockersOf, seeded } from './missions.js';
 
 export const GEARS = {
   '-1': { max: 9, acc: 6.5 },
@@ -28,9 +29,11 @@ function power(r, gear) {
 }
 
 export class Game {
-  constructor(track, rng = Math.random, { gates = false } = {}) {
+  /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), seed: 문제를 정하는 시드 */
+  constructor(track, rng = Math.random, { gates = false, missions = null, seed = Math.floor(rng() * 2 ** 32) } = {}) {
     this.track = track;
-    this.rng = rng;
+    this.blockers = blockersOf(track, missions);
+    this.seed = seed;
     const { path, s, d } = track.spawn, p = track.at(path, s, d);
     Object.assign(this, {
       x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
@@ -38,7 +41,7 @@ export class Game {
       input: { steer: 0, thr: 0, brk: 0, drift: false }, steer: 0, thr: 0, brk: 0,
       gear: 1, rpm: 0.15, shiftT: 0, drift: 0, driftT: 0, settleT: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
       phase: 'countdown', cd: 3, time: 0,
-      solved: track.blockers.map(() => false), hit: track.obstacles.map(() => false),
+      solved: this.blockers.map(() => false), hit: track.obstacles.map(() => false),
       gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
       mission: null, events: [], trace: [], traceT: 0, splits: [],
       stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
@@ -47,6 +50,8 @@ export class Game {
 
   emit(e) { this.events.push(e); }
   int(n) { return Math.floor(this.rng() * n); }
+  /** 새 문제를 낼 때마다 난수를 그 문제 전용으로 바꾼다. 몇 번 틀렸든 다음 문제와 다른 미니게임, 상대 팀의 문제는 달라지지 않는다 */
+  fresh(m) { const k = Math.floor(m.n); m.tries ??= []; m.tries[k] = (m.tries[k] ?? 0) + 1; this.rng = seeded(this.seed, 2, m.i, k, m.tries[k]); }
 
   /** 자동 변속. 멈춘 채 브레이크를 계속 밟으면 후진, 악셀을 밟으면 다시 전진한다 */
   autoGear(dt) {
@@ -284,7 +289,7 @@ export class Game {
     }
     const i = this.solved.indexOf(false);
     if (i >= 0 && this.path === 0) {
-      const over = this.prog - (t.blockers[i].s - 4);
+      const over = this.prog - (this.blockers[i].s - 4);
       if (over > 0) {
         this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
         const into = this.v * Math.cos(this.h - p.h);
@@ -317,8 +322,9 @@ export class Game {
   // ---- 시야 담당 미션 ----
   stepMission(dt) {
     const i = this.solved.indexOf(false);
-    if (!this.mission && i >= 0 && this.track.blockers[i].s - this.prog < TRIGGER) {
-      const m = { i, type: this.track.blockers[i].type, lock: 0, n: 0 };
+    if (!this.mission && i >= 0 && this.blockers[i].s - this.prog < TRIGGER) {
+      const m = { i, type: this.blockers[i].type, lock: 0, n: 0, tries: [] };
+      this.fresh(m);
       if (m.type === 'arrows') m.seq = Array.from({ length: 7 }, () => 'LURD'[this.int(4)]);
       if (m.type === 'timing') m.zone = this.zone();
       if (m.type === 'memory') { m.seq = Array.from({ length: 4 }, () => this.int(4)); m.show = 0; }
@@ -326,7 +332,7 @@ export class Game {
       if (m.type === 'quiz') this.ask(m);
       if (m.type === 'wires') this.rewire(m);
       if (m.type === 'whack') { m.cell = this.int(6); m.left = WHACK_TIME; }
-      if (m.type === 'tune') { m.pos = 0.5; m.target = this.station(0.5); }
+      if (m.type === 'tune') { m.pos = 0.5; m.target = this.station(0.5); } // 다음 주파수는 지금 바늘이 아니라 앞 주파수에서 떨어뜨린다
       if (m.type === 'balance') Object.assign(m, { x: this.rng() < 0.5 ? -0.2 : 0.2, vx: 0, wind: 0, windT: 0 });
       this.mission = m;
       this.emit('mission');
@@ -350,7 +356,7 @@ export class Game {
     }
   }
 
-  nextCell(m) { m.cell = (m.cell + 1 + this.int(5)) % 6; m.left = WHACK_TIME; }
+  nextCell(m) { this.fresh(m); m.cell = (m.cell + 1 + this.int(5)) % 6; m.left = WHACK_TIME; }
   station(from) { let t; do t = 0.06 + this.rng() * 0.88; while (Math.abs(t - from) < 0.22); return t; }
   /** 순서표의 색대로 선을 잘라야 한다. 선의 자리는 매번 섞인다 */
   rewire(m) {
@@ -391,15 +397,16 @@ export class Game {
     if (ok) {
       m.n++;
       if (m.n >= goal) return this.solve();
+      if (m.type === 'whack') this.nextCell(m); else this.fresh(m);
       if (m.type === 'timing') m.zone = this.zone();
-      if (m.type === 'whack') this.nextCell(m);
       if (m.type === 'quiz') this.ask(m);
-      if (m.type === 'tune') m.target = this.station(m.pos);
+      if (m.type === 'tune') m.target = this.station(m.target);
       this.emit('tick');
     } else {
       this.stats.miss++;
       m.lock = LOCK;
       if (['arrows', 'memory', 'code'].includes(m.type)) m.n = 0;
+      if (m.type === 'quiz' || m.type === 'wires') this.fresh(m);
       if (m.type === 'quiz') this.ask(m);
       if (m.type === 'wires') this.rewire(m);
       if (m.type === 'whack') { m.n = Math.max(0, m.n - 1); this.nextCell(m); }
@@ -423,7 +430,7 @@ export class Game {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
       if (this.gates) Object.assign(o, { gates: this.gates, gate: this.gateAhead(), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
       if (m) {
-        o.m = { i: m.i, type: m.type, lock: m.lock > 0, n: m.n, dist: Math.max(0, Math.round(this.track.blockers[m.i].s - 4 - this.prog)) };
+        o.m = { i: m.i, type: m.type, lock: m.lock > 0, n: m.n, dist: Math.max(0, Math.round(this.blockers[m.i].s - 4 - this.prog)) };
         if (m.type === 'arrows') o.m.seq = m.seq;
         if (m.type === 'horn') o.m.goal = HORN_GOAL;
         if (m.type === 'timing') Object.assign(o.m, { zone: r(m.zone), width: ZONE, goal: TIMING_GOAL });

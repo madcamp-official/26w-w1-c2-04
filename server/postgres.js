@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { gzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { ALL_ROLES } from '../shared/modes.js';
-export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql', '003-solo.sql'];
+export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql', '003-solo.sql', '004-plan.sql'];
 types.setTypeParser(20, v => { const n=Number(v); if (!Number.isSafeInteger(n)) throw new Error('Integer exceeds JSON safe range'); return n; });
 const zip = promisify(gzip);
 const pack = async v => zip(JSON.stringify(v));
@@ -68,7 +68,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
     saveMember: async (room, user, team, role) => (await q('INSERT INTO room_members (room_id, user_id, team, role, joined_at) VALUES (?,?,?,?,?) ON CONFLICT (room_id,user_id) DO UPDATE SET team = excluded.team, role = excluded.role, left_at = NULL').run(room, user, team, role, now())),
     dropMember: async (room, user) => (await q('UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), room, user)),
     // ---- 경기 ----
-    startMatch: async m => Number((await q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, now())).lastInsertRowid),
+    startMatch: async m => Number((await q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, plan, status, started_at) VALUES (?,?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, m.plan ? JSON.stringify(m.plan) : null, now())).lastInsertRowid),
     abortMatch: async id => (await q("UPDATE matches SET status = 'aborted', official = 0, ended_at = ? WHERE id = ?").run(now(), id)),
     /** 결과 전체를 한 트랜잭션으로 저장하고, 선수별 점수 변화를 돌려준다 */
     async finishMatch({ id, gameMode = 'TRIO', official, ranked, mapId, mapRev, teams }) {
@@ -132,7 +132,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
       WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit])),
     ratingBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit)),
     pointsBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit)),
-    async replay(match, team) { const r = (await q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team)); return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
+    async replay(match, team) { const r = (await q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, m.plan, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team)); if (r) { r.missions = JSON.parse(r.plan ?? 'null')?.missions ?? null; delete r.plan; } return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: async match => (await q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match)),
     played: async (match, user) => !!(await q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user)),
     isRecord: async (match, team) => !!(await q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team)),

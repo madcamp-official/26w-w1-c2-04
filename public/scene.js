@@ -9,7 +9,7 @@ import { LOOK } from './render/look.js';
 import { CINE, coast, party, shoot } from './render/cinema.js';
 
 /** 캔버스 하나에 맵 하나. 맵이 바뀌면 dispose 후 다시 만든다. */
-export function createScene(canvas, track, { quality = 'medium', color, gates = false, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
+export function createScene(canvas, track, { quality = 'medium', color, gates = false, missions = null, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
   const calm = !motion; // 카메라 효과(출발 연출, 시야각 변화, 흔들림)를 끈 상태
   const { data } = track, look = LOOK[data.mapId] ?? LOOK.kaist, L = look.light;
   if (!['low', 'medium', 'high'].includes(quality)) quality = 'medium';
@@ -28,7 +28,7 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
   sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Q.shadow || 1, Q.shadow || 1); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2.5;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 260 });
   scene.add(sun, sun.target);
-  const world = buildWorld(track, mats, { gates }); scene.add(world.root);
+  const world = buildWorld(track, mats, { gates, missions }); scene.add(world.root);
   const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = { wasteland: '#d3955a', frozen: '#f2f7fa', jungle: '#8f7355' }[data.mapId] ?? '#c9bda6'; // 길 밖의 흙먼지. 풀 색을 쓰면 연기가 초록빛이 된다
 
   const car = buildCar(data.vehicleType, color, { quality }), ghost = buildCar(data.vehicleType, '#ffffff', { ghost: true, quality: 'low' });

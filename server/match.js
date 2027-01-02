@@ -7,11 +7,11 @@ const GRACE = 30, EMPTY_LIMIT = 30, COVER_AFTER = 12, MAX_LOG = 6000;
 const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : null);
 
 export class Match {
-  /** teams: [[{ userId, roles }]] */
-  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng }) {
-    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, over: false, graceEnd: null, clock: 0 });
+  /** teams: [[{ userId, roles }]], missions와 seed: 이 경기의 미니게임 배치. 두 팀이 같은 것을 받는다 */
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
+    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, seed, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, seed }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }

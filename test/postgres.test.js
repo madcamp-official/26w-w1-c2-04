@@ -17,7 +17,7 @@ test('PostgreSQL: concurrent results, retry idempotency, rollback, parameter bin
   const users=await Promise.all(Array.from({length:6},(_,i)=>db.createGuest(`driver${i}`,i)));
   const roomId=await db.saveRoom({code:'TEST',mode:'versus',origin:'ranked',visibility:'private',mapId:'kaist',timeLimit:300,hostId:users[0].id,state:'PLAYING'});
   const payload=async()=>{
-    const id=await db.startMatch({roomId,mode:'versus',origin:'ranked',mapId:'kaist',mapVersion:'1',timeLimit:300});
+    const id=await db.startMatch({roomId,mode:'versus',origin:'ranked',mapId:'kaist',mapVersion:'1',timeLimit:300,plan:{seed:7,missions:['code','horn']}});
     const match=new Match({id,mode:'versus',track:getTrack('kaist'),timeLimit:300,teams:[users.slice(0,3),users.slice(3)].map(team=>team.map((u,i)=>({userId:u.id,roles:[['nav','steer','pedal'][i]]})))});
     for(const [i,team] of match.teams.entries()) Object.assign(team.game,{phase:'finished',time:120+i*3,cp:6,prog:match.track.finish,trace:[[1,2,3,4]]});
     return {id,official:true,ranked:true,mapId:'kaist',mapRev:1,teams:match.result().teams};
@@ -25,6 +25,7 @@ test('PostgreSQL: concurrent results, retry idempotency, rollback, parameter bin
   const first=await payload(), second=await payload();
   const results=await Promise.all([db.finishMatch(first),db.finishMatch(first),db.finishMatch(second)]);
   assert.deepEqual([...results[0]],[...results[1]]);
+  const rep=await db.replay(first.id,0); assert.deepEqual(rep.missions,['code','horn']); assert.ok(!('plan' in rep));
   assert.equal((await db.stats(users[0].id)).total.matches,2);
   assert.equal((await db.history(users[0].id)).length,2);
   const bad=await payload(); bad.teams[1].players[0].userId=999999;

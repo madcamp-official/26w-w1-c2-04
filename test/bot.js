@@ -1,5 +1,4 @@
-// 테스트용 자동 운전. 실제 게임과 똑같이 input / shift / missionInput 만 쓴다.
-import { GEARS } from '../shared/sim.js';
+// 테스트용 자동 운전. 실제 게임과 똑같이 input / boost / missionInput 만 쓴다.
 import { SURFACES, wrap } from '../shared/track.js';
 
 export function solveOne(g) {
@@ -7,6 +6,10 @@ export function solveOne(g) {
   if (!m || m.lock > 0) return;
   if (m.type === 'timing') g.missionInput(m.zone);
   else if (m.type === 'horn') g.missionInput(1);
+  else if (m.type === 'quiz') g.missionInput(m.answer);
+  else if (m.type === 'whack') g.missionInput(m.cell);
+  else if (m.type === 'tune') g.missionInput(Math.abs(m.target - m.pos) <= 0.03 ? 'U' : m.target < m.pos ? 'L' : 'R');
+  else if (m.type === 'balance') { const a = m.x + m.vx * 0.5; if (Math.abs(a) > 0.1) g.missionInput(a > 0 ? 'L' : 'R'); }
   else if (m.show == null) g.missionInput(m.seq[m.n]);
 }
 /** use: 들어갈 지름길 id 목록 */
@@ -36,17 +39,14 @@ export function drive(g, { top = 20, lat = 6, use = [] } = {}) {
   for (const S of t.paths.slice(1)) if (use.includes(S.id)) for (const [f, a, b] of [[S.from - g.s, t.at(0, S.from).h, t.at(S.index, 6).h]]) if (g.path === 0 && f > -25 && f < 50 && Math.abs(wrap(a - b)) > 0.4) want = Math.min(want, Math.sqrt(64 + 8 * Math.max(0, f)));
   // 끊긴 길 앞에서는 속도를 늦추지 않는다
   if (g.path) for (let q = 0; q < 60; q += 2) if (ahead(q).gap) want = Math.max(want, 19);
-  const max = k => GEARS[k].max * phy.topSpeed;
-  let gear = [1, 2, 3, 4, 5].find(k => Math.max(g.v, 0) < max(k) * 0.86) ?? 5;
-  if (g.gear > gear && Math.max(0, g.v) > max(gear) * 0.7) gear = g.gear;
-  g.input = { steer: Math.max(-1, Math.min(1, err * 2.6)), thr: g.v < want && g.gear === gear ? 1 : 0, brk: g.v > want + 1 ? 1 : 0 };
-  if (g.gear !== gear && g.thr < 0.3 && g.shiftT <= 0) g.shift(Math.sign(gear - g.gear));
+  // 멈춘 채 브레이크를 밟고 있으면 후진이 들어가므로, 설 때는 살짝만 밟는다
+  g.input = { steer: Math.max(-1, Math.min(1, err * 2.6)), thr: g.v < want ? 1 : 0, brk: g.v > want + 1 ? 1 : 0, drift: false };
 }
 export function race(g, opt = {}) {
   const DT = 1 / 60; let t = 0;
   while (g.phase !== 'finished' && g.time < (opt.limit ?? 700)) {
     drive(g, opt);
-    if ((t += DT) > (g.mission?.type === 'horn' ? 0.16 : opt.interval ?? 0.6)) { t = 0; solveOne(g); }
+    if ((t += DT) > (['horn', 'tune', 'balance'].includes(g.mission?.type) ? 0.16 : opt.interval ?? 0.6)) { t = 0; solveOne(g); }
     g.step(DT); opt.each?.(g);
     g.events.length = 0;
   }

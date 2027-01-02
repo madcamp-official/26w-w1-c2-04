@@ -14,7 +14,7 @@ const near = (pts, closed) => (e, n) => {
 const m = near(MAIN, true), o = near(OREUM), c = near(CHANGUI);
 
 export default {
-  mapId: 'kaist', version: 1, name: 'KAIST CAMPUS', difficulty: '초급', level: 1, estimate: '2분 30초 ~ 4분', medals: [165, 215, 290],
+  mapId: 'kaist', version: 2, name: 'KAIST CAMPUS', difficulty: '초급', level: 1, estimate: '2분 ~ 3분 30초', medals: [145, 190, 260],
   description: 'KAIST 대전 본원의 실제 도로망을 달리는 캠퍼스 일주. 정문에서 출발해 카이북로와 학사길을 돌아옵니다.',
   features: ['실제 도로와 건물 위치', '거위 떼 횡단', '창의길 · 오름길 지름길'],
   attribution: '도로·건물 데이터 © OpenStreetMap contributors (ODbL)',
@@ -32,19 +32,21 @@ export default {
     { p: m(-450, 385), name: '벚꽃길' }, { p: m(-188, 23), name: '중앙로' }, { p: m(-62, -155), name: '오리연못' },
   ],
   blockers: [
+    { type: 'wires', p: 25.13, skin: 'signalbox', title: '신호 제어함이 고장 났다' },
     { type: 'timing', p: m(60, 276.6), skin: 'gate', title: '주차 차단기가 내려와 있다' },
+    { type: 'quiz', p: 35.46, skin: 'quizgate', title: '무인 게이트가 문제를 낸다' },
     { type: 'arrows', p: m(0, 498), skin: 'robots', title: '배달 로봇이 길에 엉켰다' },
     { type: 'horn', p: m(-37, -207), skin: 'geese', title: '거위 떼가 길을 건넌다' },
     { type: 'code', p: m(36, -353), skin: 'door', title: '정문 전자 게이트가 닫혀 있다' },
   ],
   obstacles: [
-    ['cone', m(200, -392), -3], ['cone', m(205, -390), -1.2], ['barricade', m(330, -308), 3.4], ['crate', m(400, -105), -2.5],
-    ['cone', m(300, 48), 2], ['cone', m(297, 53), 3.6], ['oil', m(170, 97), 1.5],
-    ['cone', m(200, 324), -2.6], ['crate', m(225, 418), 2.8], ['cone', m(100, 497), 0], ['cone', m(-90, 498), -3], ['cone', m(-94, 498), -1.4],
-    ['barricade', m(-420, 384.6), -3.4], ['crate', m(-566, 325), 2.5], ['cone', m(-430, 175), 1], ['oil', m(-210, 45), -2],
-    ['cone', m(-120, -62), 3], ['crate', m(0, -280), -2.8],
-    ['cone', c(200, -231), 1.6, 'changui'], ['crate', c(110, -37), -1.6, 'changui'],
-    ['crate', 6.3, 1.7, 'oreum'], ['cone', 6.7, -1.5, 'oreum'], ['cone', 7.3, 1.2, 'oreum'],
+    ['cone', m(200, -392), -3], ['cone', m(205, -390), -1.2], ['barricade', m(330, -308), 3.4], ['scooter', m(400, -105), -2.5],
+    ['bike', m(300, 48), 2], ['cone', m(297, 53), 3.6], ['oil', m(170, 97), 1.5],
+    ['scooter', m(200, 324), -2.6], ['bike', m(225, 418), 2.8], ['cone', m(100, 497), 0], ['scooter', m(-90, 498), -3], ['scooter', m(-94, 498), -1.4],
+    ['barricade', m(-420, 384.6), -3.4], ['bike', m(-566, 325), 2.5], ['cone', m(-430, 175), 1], ['oil', m(-210, 45), -2],
+    ['scooter', m(-120, -62), 3], ['bike', m(0, -280), -2.8],
+    ['cone', c(200, -231), 1.6, 'changui'], ['scooter', c(110, -37), -1.6, 'changui'],
+    ['bike', 6.3, 1.7, 'oreum'], ['cone', 6.7, -1.5, 'oreum'], ['cone', 7.3, 1.2, 'oreum'],
   ],
   decorativeObjects: {
     buildings: BUILDINGS, roads: ROADS, crossings: CROSSINGS, pitches: PITCHES,

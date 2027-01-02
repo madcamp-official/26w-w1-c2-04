@@ -28,10 +28,10 @@ test('협동 경기: 상태 순서, 역할 검증, 정보 분리, 결과 저장'
   await until(() => a.room.state === 'COUNTDOWN'); assert.match(await outsider.err({ t: 'join', code: a.room.code }), /이미 시작/);
   const seen = a.log.filter(m => m.t === 'load').concat(b.log.filter(m => m.t === 'load')); assert.ok(seen.every(m => m.mapId === 'kaist' && m.version === l.version));
   await until(() => a.room.state === 'PLAYING', '출발', 5000); const g = app.rooms.of(a.user.id).match.teams[0].game;
-  const rej = app.metrics().rejectedInputs; b.send({ t: 'pedal', thr: 1, brk: 0 }); c.send({ t: 'steer', v: 1 }); b.send({ t: 'gear', d: 1 }); b.send({ t: 'steer', v: 'NaN' }); await sleep(80);
-  assert.deepEqual([g.input.thr, g.input.steer, g.gear], [0, 0, 0], '남의 역할 입력은 무시'); assert.equal(app.metrics().rejectedInputs - rej, 4);
+  const rej = app.metrics().rejectedInputs; b.send({ t: 'pedal', thr: 1, brk: 0 }); c.send({ t: 'steer', v: 1 }); b.send({ t: 'boost' }); b.send({ t: 'steer', v: 'NaN' }); await sleep(80);
+  assert.deepEqual([g.input.thr, g.input.steer, g.stats.boost], [0, 0, 0], '남의 역할 입력은 무시'); assert.equal(app.metrics().rejectedInputs - rej, 4);
   b.send({ t: 'steer', v: 9 }); await sleep(60); assert.equal(g.input.steer, 1); b.send({ t: 'steer', v: 0 });
-  assert.ok('x' in a.s && !('x' in b.s) && !('x' in c.s) && !('kmh' in b.s));
+  assert.ok('x' in a.s && !('x' in b.s) && 'x' in c.s && !('prog' in c.s) && !('kmh' in b.s));
   b.send({ t: 'call', i: 0 }); assert.equal((await c.wait('call')).text, '알겠어');
   nearFinish(g); c.send({ t: 'pedal', thr: 1, brk: 0 }); const r = await a.wait('result');
   assert.ok(r.official && r.teams[0].finished && r.teams[0].stats.top > 40 && r.me.personalBest && r.me.points > 0); assert.equal(r.teams[0].checkpoints, 6);

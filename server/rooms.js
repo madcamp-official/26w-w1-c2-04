@@ -1,17 +1,18 @@
 import { persistence } from './persistence.js';
 // 방과 경기 진행 상태. 상태는 서버만 바꾸며, 허용된 전환만 통과한다.
 import { MAPS, getTrack } from '../shared/maps/index.js';
-import { Match, ROLES } from './match.js';
+import { Match } from './match.js';
+import { MATCH_TYPES, modeOf, playable, sizeOf } from '../shared/modes.js';
 import { UserError } from './auth.js';
 import { CALLS } from '../shared/calls.js';
 
-export const MODES = { coop: { size: 3, teams: 1 }, versus: { size: 6, teams: 2 }, practice: { size: 3, teams: 1 } };
+const teamsOf = room => MATCH_TYPES[room.mode].teams, rolesOf = room => modeOf(room.gameMode).roles, full = room => sizeOf(room.gameMode, room.mode), perTeam = room => modeOf(room.gameMode).size;
 const NEXT = {
   ROOM_LOBBY: ['ROLE_SELECTION', 'READY', 'LOADING'], ROLE_SELECTION: ['ROOM_LOBBY', 'READY'], READY: ['ROOM_LOBBY', 'ROLE_SELECTION', 'LOADING'],
   LOADING: ['COUNTDOWN', 'ROOM_LOBBY'], COUNTDOWN: ['PLAYING', 'ROOM_LOBBY'], PLAYING: ['FINISHED', 'ROOM_LOBBY'], FINISHED: ['RESULT'], RESULT: ['ROOM_LOBBY'],
 };
 const LOBBY = new Set(['ROOM_LOBBY', 'ROLE_SELECTION', 'READY']), LIVE = new Set(['COUNTDOWN', 'PLAYING']);
-const T = { load: 30, away: 30, ready: 40, finished: 2.5, coopLimit: 600 };
+const T = { load: 30, away: 30, ready: 40, finished: 6.5, coopLimit: 600 };
 export const LIMITS = [180, 300, 420, 600];
 const fail = m => { throw new UserError(m); };
 const mapIds = MAPS.map(m => m.mapId);
@@ -22,11 +23,12 @@ export class RoomManager {
   of(userId) { return this.byUser.get(userId) ?? null; }
   code() { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let c; do c = Array.from({ length: 4 }, () => abc[Math.floor(this.rng() * abc.length)]).join(''); while (this.rooms.has(c) || this.pendingCodes.has(c)); return c; }
 
-  async create({ mode = 'coop', visibility = 'private', mapId = 'kaist', timeLimit = 300, origin = 'custom' }, hostId = null) {
-    if (!Object.hasOwn(MODES, mode)) fail('없는 게임 모드예요.');
+  async create({ mode = 'coop', gameMode = 'TRIO', visibility = 'private', mapId = 'kaist', timeLimit = 300, origin = 'custom' }, hostId = null) {
+    if (!playable(gameMode, mode) && mode !== 'practice') fail('없는 게임 모드예요.');
+    if (mode === 'practice') gameMode = 'TRIO'; // 혼자 하는 연습은 모든 조작을 맡으므로 모드 구분이 없다
     if (this.rooms.size >= 300) fail('서버에 방이 가득 찼어요. 잠시 뒤 다시 시도해 주세요.');
     const room = {
-      code: this.code(), mode, origin, visibility: visibility === 'public' && mode !== 'practice' ? 'public' : 'private', mapId: mapId === 'random' || mapIds.includes(mapId) ? mapId : 'kaist',
+      code: this.code(), mode, gameMode, origin, visibility: visibility === 'public' && mode !== 'practice' && gameMode !== 'SOLO' ? 'public' : 'private', mapId: mapId === 'random' || mapIds.includes(mapId) ? mapId : 'kaist',
       timeLimit: LIMITS.includes(timeLimit) ? timeLimit : 300, hostId, state: 'ROOM_LOBBY', members: new Map(), match: null, timer: null, result: null, notice: null, swaps: new Map(),
     };
     this.pendingCodes.add(room.code);
@@ -38,12 +40,12 @@ export class RoomManager {
     if (room.members.has(userId)) return room;
     if (this.of(userId)) fail('이미 다른 방에 있어요. 먼저 그 방에서 나와 주세요.');
     if (!LOBBY.has(room.state)) fail(room.state === 'RESULT' ? '경기가 막 끝난 방이에요. 로비로 돌아오면 들어갈 수 있어요.' : '이미 시작한 방이에요. 경기가 끝나면 들어갈 수 있어요.');
-    if (room.members.size >= MODES[room.mode].size) fail('방이 가득 찼어요.');
+    if (room.members.size >= full(room)) fail('방이 가득 찼어요.');
     this.add(room, userId); this.sync(room); return room;
   }
   add(room, userId, { team = null, roles = [] } = {}) {
-    const n = MODES[room.mode].teams, count = t => [...room.members.values()].filter(m => m.team === t).length;
-    const member = { userId, team: team ?? (n > 1 && count(0) > count(1) ? 1 : 0), roles, ready: false, online: true, away: 0, loaded: false };
+    const n = teamsOf(room), count = t => [...room.members.values()].filter(m => m.team === t).length;
+    const member = { userId, team: team ?? (n > 1 && count(0) > count(1) ? 1 : 0), roles, ready: false, online: true, away: 0, loaded: false, voice: false };
     room.members.set(userId, member); this.byUser.set(userId, room); room.hostId ??= userId;
     this.persistence.write('saveMember', room.id, userId, member.team, roles.join('+')); return member;
   }
@@ -55,13 +57,13 @@ export class RoomManager {
     room.state = next; room.timer = null; this.persistence.write('updateRoom', room);
   }
   complete(room) { // 팀마다 역할이 빠짐없이 찼는가
-    for (let t = 0; t < MODES[room.mode].teams; t++) { const r = [...room.members.values()].filter(m => m.team === t).flatMap(m => m.roles); if (!ROLES.every(x => r.includes(x))) return false; }
+    for (let t = 0; t < teamsOf(room); t++) { const r = [...room.members.values()].filter(m => m.team === t).flatMap(m => m.roles); if (!rolesOf(room).every(x => r.includes(x))) return false; }
     return true;
   }
   /** 로비 안의 세부 상태를 다시 계산하고 모두에게 알린다 */
   sync(room) {
     if (LOBBY.has(room.state)) {
-      const full = room.mode === 'practice' ? room.members.size > 0 : room.members.size === MODES[room.mode].size, next = !full ? 'ROOM_LOBBY' : this.complete(room) ? 'READY' : 'ROLE_SELECTION';
+      const all = room.mode === 'practice' ? room.members.size > 0 : room.members.size === full(room), next = !all ? 'ROOM_LOBBY' : this.complete(room) ? 'READY' : 'ROLE_SELECTION';
       if (next !== room.state) { const keep = room.timer; this.go(room, next); if (room.origin !== 'custom') room.timer = keep; }
       if (room.origin !== 'custom' && room.state === 'READY' && [...room.members.values()].every(m => m.ready && m.online)) return this.load(room);
     }
@@ -72,9 +74,9 @@ export class RoomManager {
   view(room) {
     const m = room.match;
     return {
-      code: room.code, mode: room.mode, origin: room.origin, visibility: room.visibility, mapId: room.mapId, timeLimit: room.timeLimit, state: room.state, hostId: room.hostId, size: MODES[room.mode].size, teams: MODES[room.mode].teams,
+      code: room.code, mode: room.mode, gameMode: room.gameMode, type: MATCH_TYPES[room.mode].type, origin: room.origin, visibility: room.visibility, mapId: room.mapId, timeLimit: room.timeLimit, state: room.state, hostId: room.hostId, size: full(room), teams: teamsOf(room),
       canStart: this.canStart(room), readyLeft: room.origin !== 'custom' && room.timer !== null ? Math.ceil(room.timer) : null, notice: room.notice, swaps: [...room.swaps].map(([from, to]) => ({ from, to })),
-      members: [...room.members.values()].map(x => { const p = m?.find(x.userId)?.player; return { ...this.hub.name(x.userId), team: x.team, roles: p && !LOBBY.has(room.state) ? p.roles : x.roles, ready: x.ready, online: x.online, loaded: x.loaded }; }),
+      members: [...room.members.values()].map(x => { const p = m?.find(x.userId)?.player; return { ...this.hub.name(x.userId), team: x.team, roles: p && !LOBBY.has(room.state) ? p.roles : x.roles, ready: x.ready, online: x.online, loaded: x.loaded, voice: x.voice && x.online }; }),
     };
   }
 
@@ -87,7 +89,7 @@ export class RoomManager {
     const save = m => this.persistence.write('saveMember', room.id, m.userId, m.team, m.roles.join('+'));
     switch (msg.t) {
       case 'role': {
-        this.lobbyOnly(room); if (!ROLES.includes(msg.role)) fail('없는 역할이에요.');
+        this.lobbyOnly(room); if (!rolesOf(room).includes(msg.role)) fail('없는 역할이에요.');
         if (me.roles.includes(msg.role)) me.roles = me.roles.filter(r => r !== msg.role);
         else { if (others.some(m => m.team === me.team && m.roles.includes(msg.role))) fail('이미 다른 팀원이 맡은 역할이에요. 교환을 요청해 보세요.'); me.roles = room.mode === 'practice' ? [...me.roles, msg.role] : [msg.role]; }
         me.ready = false; room.swaps.delete(userId); save(me); break;
@@ -101,7 +103,7 @@ export class RoomManager {
       case 'team': {
         this.lobbyOnly(room); if (room.mode !== 'versus' || room.origin === 'ranked') fail('이 방에서는 팀을 옮길 수 없어요.');
         const t = msg.team === 1 ? 1 : 0; if (t === me.team) return;
-        if (others.filter(m => m.team === t).length >= 3) fail('그 팀은 이미 3명이에요.');
+        if (others.filter(m => m.team === t).length >= perTeam(room)) fail(`그 팀은 이미 ${perTeam(room)}명이에요.`);
         me.team = t; if (others.some(m => m.team === t && m.roles.some(r => me.roles.includes(r)))) me.roles = [];
         me.ready = false; room.swaps.clear(); save(me); break;
       }
@@ -110,11 +112,14 @@ export class RoomManager {
         this.lobbyOnly(room); this.hostOnly(room, userId); if (room.origin !== 'custom') fail('자동 매칭 방의 설정은 바꿀 수 없어요.');
         if (msg.mapId !== undefined) { if (msg.mapId !== 'random' && !mapIds.includes(msg.mapId)) fail('없는 맵이에요.'); room.mapId = msg.mapId; }
         if (msg.timeLimit !== undefined) { if (!LIMITS.includes(msg.timeLimit)) fail('고를 수 없는 제한 시간이에요.'); room.timeLimit = msg.timeLimit; }
-        if (msg.visibility !== undefined && room.mode !== 'practice') room.visibility = msg.visibility === 'public' ? 'public' : 'private';
-        if (msg.mode !== undefined && msg.mode !== room.mode) {
-          if (!Object.hasOwn(MODES, msg.mode)) fail('없는 게임 모드예요.'); if (room.members.size > MODES[msg.mode].size) fail('인원이 많아서 그 모드로 바꿀 수 없어요.');
-          room.mode = msg.mode; if (msg.mode === 'practice') room.visibility = 'private';
-          let i = 0; for (const m of room.members.values()) { m.team = MODES[msg.mode].teams > 1 ? Math.floor(i++ / 3) : 0; if (msg.mode !== 'practice') m.roles = m.roles.slice(0, 1); save(m); }
+        if (msg.visibility !== undefined && full(room) > 1 && room.mode !== 'practice') room.visibility = msg.visibility === 'public' ? 'public' : 'private';
+        const mode = msg.mode ?? room.mode, gameMode = mode === 'practice' ? 'TRIO' : msg.gameMode ?? room.gameMode;
+        if (mode !== room.mode || gameMode !== room.gameMode) {
+          if (!playable(gameMode, mode)) fail('없는 게임 모드예요.'); if (room.members.size > sizeOf(gameMode, mode)) fail('인원이 많아서 그 모드로 바꿀 수 없어요.');
+          Object.assign(room, { mode, gameMode }); if (mode === 'practice' || gameMode === 'SOLO') room.visibility = 'private'; room.swaps.clear();
+          // 새 모드에 없는 역할은 비우고, 한 팀에 몰리지 않게 나눈다
+          let i = 0; const held = new Set(); for (const m of room.members.values()) { m.team = teamsOf(room) > 1 ? Math.floor(i++ / perTeam(room)) : 0; m.roles = m.roles.filter(r => rolesOf(room).includes(r) && !held.has(`${m.team}${r}`)); if (mode !== 'practice') m.roles = m.roles.slice(0, 1); m.roles.forEach(r => held.add(`${m.team}${r}`)); save(m); }
+          if (gameMode === 'SOLO') me.roles = ['solo'];
         }
         for (const m of room.members.values()) m.ready = false; this.persistence.write('updateRoom', room); break;
       }
@@ -123,14 +128,20 @@ export class RoomManager {
         if (room.state !== 'LOADING') return; if (msg.version !== room.track.version) return this.hub.send(userId, { t: 'stale' });
         me.loaded = true; if ([...room.members.values()].every(m => m.loaded)) return this.countdown(room); break;
       }
-      case 'again': if (room.state !== 'RESULT') return; this.toLobby(room, null); if (msg.ready && me.roles.length) me.ready = true; break;
+      // 음성 채팅: 켜고 끄는 상태만 방에 알리고, 연결 정보는 같은 팀에게만 전달한다
+      case 'voice': { const on = !!msg.on; if (me.voice === on) return; me.voice = on; return this.broadcast(room); }
+      case 'rtc': {
+        const o = room.members.get(msg.to); if (!o || o === me || o.team !== me.team || !me.voice || !o.voice || !o.online) return;
+        if (!msg.data || typeof msg.data !== 'object') return; this.hub.send(o.userId, { t: 'rtc', from: userId, data: msg.data }); return;
+      }
+      case 'again': if (room.state !== 'RESULT') return; this.toLobby(room, null); if (msg.ready && me.roles.length) me.ready = true; if (msg.ready && room.gameMode === 'SOLO') { this.sync(room); return this.load(room); } break;
       case 'cover': if (!LIVE.has(room.state) || !room.match.cover(userId, msg.role)) fail('지금은 그 역할을 맡을 수 없어요.'); this.hub.send(userId, { t: 'resume', ...this.startInfo(room, userId) }); break;
       case 'call': { const f = room.match?.find(userId); if (!f || !LIVE.has(room.state)) return; const r = f.player.roles.find(x => CALLS[x]?.[msg.i]); const text = msg.i === 'code' ? this.codeCall(f) : r && CALLS[r][msg.i]; if (!text || (f.player.callAt ?? 0) > Date.now() - 350) return; f.player.callAt = Date.now(); for (const p of f.team.players) this.hub.send(p.userId, { t: 'call', from: userId, role: f.player.roles[0], text }); return; }
       default: return;
     }
     room.notice = null; this.sync(room);
   }
-  codeCall({ team, player }) { const m = team.game.mission; if (m?.type !== 'code') return null; const s = m.seq.join(''); return player.roles.includes('steer') ? `암호 앞: ${s.slice(0, 2)}` : player.roles.includes('pedal') ? `암호 뒤: ${s.slice(2)}` : null; }
+  codeCall({ team, player }) { const m = team.game.mission; if (m?.type !== 'code') return null; const s = m.seq.join(''); return player.roles.includes('drive') ? `암호: ${s}` : player.roles.includes('steer') ? `암호 앞: ${s.slice(0, 2)}` : player.roles.includes('pedal') ? `암호 뒤: ${s.slice(2)}` : null; }
 
   leave(userId, { silent = false } = {}) {
     const room = this.of(userId); if (!room) return;
@@ -167,14 +178,14 @@ export class RoomManager {
   async countdown(room) {
     if (room.starting) return; room.starting = true;
     try {
-    const teams = Array.from({ length: MODES[room.mode].teams }, (_, t) => [...room.members.values()].filter(m => m.team === t));
+    const teams = Array.from({ length: teamsOf(room) }, (_, t) => [...room.members.values()].filter(m => m.team === t));
     const limit = room.mode === 'versus' ? room.timeLimit : T.coopLimit;
-    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit });
-    room.match = new Match({ id, mode: room.mode, track: room.track, timeLimit: limit, teams }); room.saved = false; room.finishing = false;
+    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit });
+    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams }); room.saved = false; room.finishing = false;
     for (const m of room.members.values()) if (!m.online) room.match.setOnline(m.userId, false);
     if (!this.rooms.has(room.code) || room.state !== 'LOADING' || ![...room.members.values()].every(m=>m.online && m.loaded)) { this.persistence.write('abortMatch', id); return; }
     room.ghosts = new Map();
-    if (room.mode !== 'versus') for (const team of room.match.teams) room.ghosts.set(team.index, await this.db.ghost(team.players.map(p=>p.userId),room.mapId,room.track.data.version));
+    if (room.mode !== 'versus') for (const team of room.match.teams) room.ghosts.set(team.index, await this.db.ghost(team.players.map(p=>p.userId),room.mapId,room.track.data.version,room.gameMode));
     if (!this.rooms.has(room.code) || room.state !== 'LOADING' || ![...room.members.values()].every(m=>m.online && m.loaded)) { this.persistence.write('abortMatch', id); return; }
     this.go(room, 'COUNTDOWN'); this.broadcast(room);
     for (const uid of room.members.keys()) this.hub.send(uid, { t: 'start', ...this.startInfo(room, uid) });
@@ -182,8 +193,8 @@ export class RoomManager {
   }
   startInfo(room, userId) {
     const f = room.match.find(userId); if (!f) return {};
-    const ghost = f.player.roles.includes('nav') && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
-    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost };
+    const ghost = f.player.roles.some(r => r === 'nav' || r === 'solo') && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
+    return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost };
   }
   /** 재접속한 사람에게 현재 상태를 그대로 돌려준다 */
   resume(userId) {
@@ -195,7 +206,7 @@ export class RoomManager {
   }
   offline(userId) {
     const room = this.of(userId); if (!room) return;
-    const me = room.members.get(userId); me.online = false; me.away = 0; if (LOBBY.has(room.state)) me.ready = false;
+    const me = room.members.get(userId); me.online = false; me.voice = false; me.away = 0; if (LOBBY.has(room.state)) me.ready = false;
     room.match?.setOnline(userId, false); this.broadcast(room);
   }
   input(userId, msg) { const room = this.of(userId); return !!room && LIVE.has(room.state) && !!room.match && room.match.input(userId, msg); }
@@ -231,12 +242,12 @@ export class RoomManager {
     await this.persistence.flush();
     const m = room.match, r = m.result(), ranked = room.origin === 'ranked' && !r.aborted, official = room.mode !== 'practice' && !r.aborted;
     room.gains = new Map();
-    if (r.aborted) await this.persistence.run('abortMatch', m.id); else room.gains = await this.persistence.run('finishMatch', { id: m.id, official, ranked, mapId: room.mapId, mapRev: room.track.data.version, teams: r.teams });
+    if (r.aborted) await this.persistence.run('abortMatch', m.id); else room.gains = await this.persistence.run('finishMatch', { id: m.id, gameMode: room.gameMode, official, ranked, mapId: room.mapId, mapRev: room.track.data.version, teams: r.teams });
     room.saved = true;
     if (!this.rooms.has(room.code) || room.match !== m) return;
     const names = new Map([...new Set(r.teams.flatMap(t => t.players.map(p => p.userId)))].map(id => [id, this.hub.name(id)]));
-    room.result = { matchId: m.id, mode: room.mode, origin: room.origin, mapId: room.mapId, official, aborted: r.aborted, ranked, teams: r.teams.map(({ replay, events, players, ...t }) => ({ ...t, players: players.map(p => ({ ...names.get(p.userId), role: p.role })) })) };
+    room.result = { matchId: m.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, official, aborted: r.aborted, ranked, teams: r.teams.map(({ replay, events, players, ...t }) => ({ ...t, players: players.map(p => ({ ...names.get(p.userId), role: p.role })) })) };
     this.go(room, 'FINISHED'); room.timer = T.finished; this.broadcast(room);
   }
-  publicRooms() { return [...this.rooms.values()].filter(r => r.visibility === 'public' && LOBBY.has(r.state) && r.members.size < MODES[r.mode].size).map(r => ({ code: r.code, mode: r.mode, mapId: r.mapId, timeLimit: r.timeLimit, players: r.members.size, size: MODES[r.mode].size, host: this.hub.name(r.hostId).nickname })); }
+  publicRooms() { return [...this.rooms.values()].filter(r => r.visibility === 'public' && LOBBY.has(r.state) && r.members.size < full(r)).map(r => ({ code: r.code, mode: r.mode, gameMode: r.gameMode, mapId: r.mapId, timeLimit: r.timeLimit, players: r.members.size, size: full(r), host: this.hub.name(r.hostId).nickname })); }
 }

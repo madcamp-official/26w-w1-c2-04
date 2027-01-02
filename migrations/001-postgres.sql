@@ -46,3 +46,6 @@ CREATE INDEX IF NOT EXISTS records_board ON map_records(map_id,map_rev,best_time
 CREATE INDEX IF NOT EXISTS stats_rating ON user_statistics(rating DESC,ranked DESC) WHERE ranked>0;
 CREATE INDEX IF NOT EXISTS stats_points ON user_statistics(points DESC,matches) WHERE points>0;
 CREATE TABLE IF NOT EXISTS result_receipts(match_id BIGINT PRIMARY KEY REFERENCES matches(id), gains TEXT NOT NULL);
+-- 드리프트·부스터 횟수. 이미 만들어진 DB에도 붙도록 따로 더한다 (grinds는 수동 변속 시절 기록)
+ALTER TABLE match_results ADD COLUMN IF NOT EXISTS drifts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE match_results ADD COLUMN IF NOT EXISTS boosts INTEGER NOT NULL DEFAULT 0;

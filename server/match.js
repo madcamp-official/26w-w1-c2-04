@@ -1,16 +1,17 @@
 // 경기 하나. 팀마다 Game(차 한 대)을 돌리고, 승패와 통계를 서버 데이터로만 계산한다.
 import { Game } from '../shared/sim.js';
+import { GAME_MODES, modeOf, allows } from '../shared/modes.js';
 
-export const ROLES = ['nav', 'steer', 'pedal'];
+export const ROLES = GAME_MODES.TRIO.roles;
 const GRACE = 30, EMPTY_LIMIT = 30, COVER_AFTER = 12, MAX_LOG = 6000;
 const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : null);
 
 export class Match {
   /** teams: [[{ userId, roles }]] */
-  constructor({ id, mode, track, timeLimit, teams, rng }) {
-    Object.assign(this, { id, mode, track, timeLimit, over: false, graceEnd: null, clock: 0 });
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng }) {
+    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }
@@ -19,21 +20,23 @@ export class Match {
   /** 자기 역할의 입력만 받는다. 형식이 틀리거나 남의 역할이면 false */
   input(userId, m) {
     const f = this.find(userId); if (!f || this.over) return false;
-    const { team, player } = f, g = team.game, has = r => player.roles.includes(r);
+    const { team, player } = f, g = team.game, has = a => allows(this.gameMode, player.roles, a);
     if (team.forfeit || g.phase === 'finished') return false;
     const note = (k, v) => { player.inputs++; if (player.log.length < MAX_LOG) player.log.push([+g.time.toFixed(2), k, v]); };
     if (m.t === 'steer' && has('steer')) { const v = num(m.v, -1, 1); if (v === null || v === g.input.steer) return false; g.input.steer = v; note('s', +v.toFixed(2)); return true; }
     if (m.t === 'pedal' && has('pedal')) { const a = num(m.thr, 0, 1), b = num(m.brk, 0, 1); if (a === null || b === null) return false; Object.assign(g.input, { thr: a, brk: b }); note('p', [a, b]); return true; }
-    if (!has('nav') || g.phase !== 'race' && m.t !== 'gear') return false;
-    if (m.t === 'gear' && (m.d === 1 || m.d === -1)) { g.shift(m.d); note('g', m.d); return true; }
+    if (m.t === 'drift' && has('drift')) { if (typeof m.on !== 'boolean') return false; g.input.drift = m.on; note('d', +m.on); return true; }
+    if (g.phase !== 'race' || !has(m.t)) return false;
+    if (m.t === 'open') { if (!g.openGate()) return false; note('o', 1); return true; }
+    if (m.t === 'boost') { g.boost(); note('b', 1); return true; }
     if (m.t === 'act' && (typeof m.v === 'number' || typeof m.v === 'string' && /^[LURD]$/.test(m.v))) { g.missionInput(m.v); note('a', m.v); return true; }
     if (m.t === 'reset') { g.reset(); note('r', 1); return true; }
     return false;
   }
-  release(team, role) { const i = team.game.input; if (role === 'steer') i.steer = 0; if (role === 'pedal') i.thr = i.brk = 0; }
+  release(team, role) { const i = team.game.input; const drive = role === 'drive' || role === 'solo'; if (drive || role === 'steer') { i.steer = 0; i.drift = false; } if (drive || role === 'pedal') i.thr = i.brk = 0; }
   setOnline(userId, on) { const f = this.find(userId); if (!f) return; f.player.online = on; if (!on) return f.player.roles.forEach(r => this.release(f.team, r)); f.player.offT = 0; if (f.player.stash && !f.player.left) { const v = this.vacant(f.team); f.player.roles = f.player.stash.filter(r => v.includes(r)); f.player.stash = null; } }
   quit(userId) { const f = this.find(userId); if (!f) return; this.setOnline(userId, false); f.player.left = true; f.player.roles = []; }
-  vacant(team) { const held = team.players.flatMap(p => p.roles); return ROLES.filter(r => !held.includes(r)); }
+  vacant(team) { const held = team.players.flatMap(p => p.roles); return this.roles.filter(r => !held.includes(r)); }
   /** 팀원이 나가 빈 역할을 이어받는다. 한 사람이 둘을 맡으면 그 팀 기록은 타임어택에서 빠진다 */
   cover(userId, role) { const f = this.find(userId); if (!f || this.over || f.player.left || !this.vacant(f.team).includes(role)) return false; f.player.roles.push(role); f.team.covered = true; return true; }
 
@@ -42,7 +45,7 @@ export class Match {
     const live = this.teams.filter(t => !t.forfeit && t.game.phase !== 'finished');
     for (const t of live) {
       const g = t.game; g.step(dt);
-      for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
+      for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && e !== 'empty' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
       g.events.length = 0;
       // 오래 끊긴 사람의 역할은 팀원이 이어받을 수 있게 풀어 둔다. 돌아왔을 때 아직 비어 있으면 되찾는다
       for (const p of t.players) if (!p.online && p.roles.length && (p.offT = (p.offT ?? 0) + dt) > COVER_AFTER) { p.stash = p.roles; p.roles = []; t.changed = true; }
@@ -71,6 +74,7 @@ export class Match {
       const g = other.game;
       o.rank = this.order().indexOf(f.team) + 1;
       o.rival = { ratio: +g.ratio.toFixed(3), cp: g.cp, done: g.phase === 'finished', time: g.phase === 'finished' ? +g.time.toFixed(2) : null, out: other.forfeit };
+      if (this.gameMode === 'TRIO' && f.player.roles.includes('pedal')) Object.assign(o.rival, { x: +g.x.toFixed(1), z: +g.z.toFixed(1) }); // 미니맵에 찍을 자리만
       if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air });
     }
     return o;

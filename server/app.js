@@ -1,3 +1,4 @@
+import { createVoiceServer } from './voice.js';
 // HTTP + WebSocket 서버 조립. 테스트에서도 같은 함수를 쓴다.
 import http from 'node:http';
 import os from 'node:os';
@@ -17,6 +18,8 @@ import { GAME_MODES, modeOf, queueOf } from '../shared/modes.js';
 const ICE = (() => { try { return JSON.parse(process.env.ICE_SERVERS ?? '') } catch { return [{ urls: 'stun:stun.l.google.com:19302' }]; } })();
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.mp3': 'audio/mpeg' };
+const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/vendor/jsm/': 'node_modules/three/examples/jsm', '/': 'public' };
 // 화면 파일의 버전. 파일이 하나라도 바뀌면 달라진다.
@@ -43,9 +46,10 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
   const cacheProfile = u => { if(u) profiles.set(u.id,{id:u.id,nickname:u.nickname,avatar:u.avatar,guest:!!u.guest}); };
   const name = id => profiles.get(id) ?? {id,nickname:'?',avatar:0,guest:true};
   const stat = { loopMs: 0, loopMax: 0, late: 0, ticks: 0, sent: 0, bytes: 0, rtt: [], rejected: 0, started: Date.now() };
+  let voice;
   const hub = {
     name, online: id => socks.has(id),
-    send(id, msg, lossy = false) { const ws = socks.get(id); if (!ws || ws.readyState !== 1 || (lossy && ws.bufferedAmount > 2e5)) return; const s = JSON.stringify(msg); stat.sent++; stat.bytes += s.length; ws.send(s); },
+    send(id, msg, lossy = false) { if(['room','left','replaced'].includes(msg.t)) voice?.reconcile(); const ws = socks.get(id); if (!ws || ws.readyState !== 1 || (lossy && ws.bufferedAmount > 2e5)) return; const s = JSON.stringify(msg); stat.sent++; stat.bytes += s.length; ws.send(s); },
   };
   const rooms = new RoomManager(db, hub), queue = new Matchmaker(rooms, hub);
   const realPort = () => server.address()?.port ?? port;
@@ -64,6 +68,14 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
       if (p === '/index.html') { const html = versioned(await readFile(path.join(ROOT, 'public/index.html'), 'utf8'), await buildId()); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(html); }
       const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
       if (!file.startsWith(base + path.sep)) throw new Error('outside');
+      const body = await readFile(file);
+      if (path.extname(file) === '.mp3') res.setHeader('content-length', body.length);
+      res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
+    } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
+  });
+
+  voice = createVoiceServer({server, authenticate: req=>auth.user(req), rooms, online: id=>socks.has(id), profile:name});
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
       const st = await fileStat(file); if (!st.isFile()) throw new Error('not a file');
       const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, cache = tag ? (tag[1] === await buildId() ? 'public, max-age=31536000, immutable' : 'no-store') : p.startsWith('/fonts/') ? 'public, max-age=2592000' : 'no-cache';
       res.setHeader('etag', etag); res.setHeader('cache-control', cache);
@@ -74,6 +86,7 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 12288 });
   server.on('upgrade', async (req, sock, head) => {
+    if(new URL(req.url,'http://local').pathname==='/voice') return;
     try {
     sock.on('error', () => {}); const user = sameOrigin(req) ? await auth.user(req) : null;
     if (!user) return sock.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -126,5 +139,5 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
 
   await new Promise((ok, no) => { server.once('error', no); server.listen({ port, host }, ok); });
   if (!quiet) { console.log(`\n  Who's Driving?\n  이 PC:        http://localhost:${realPort()}`); lan().forEach(u => console.log(`  같은 네트워크: ${u}`)); console.log(''); }
-  return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(async () => { try { await controls; await queue.pending; await Promise.all([...rooms.rooms.values()].map(r=>r.resultTask).filter(Boolean)); try { await rooms.persistence.flush(); } catch(e) { console.error('[shutdown persistence]',e.message); } await db.close(); } finally { ok(); } }, 30); }); server.closeAllConnections(); }) };
+  return { port: realPort(), db, rooms, queue, metrics, close: () => new Promise(ok => { clearInterval(loop); clearInterval(beat); clearInterval(prune); voice.close(); for (const ws of wss.clients) ws.terminate(); server.close(() => { setTimeout(async () => { try { await controls; await queue.pending; await Promise.all([...rooms.rooms.values()].map(r=>r.resultTask).filter(Boolean)); try { await rooms.persistence.flush(); } catch(e) { console.error('[shutdown persistence]',e.message); } await db.close(); } finally { ok(); } }, 30); }); server.closeAllConnections(); }) };
 }

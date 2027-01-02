@@ -5,3 +5,4 @@ data/
 !.env.example
 backups/
 *.log
+deploy/voice/certs/

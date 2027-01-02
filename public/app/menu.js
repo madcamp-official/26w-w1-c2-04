@@ -1,6 +1,8 @@
 // 메인 화면, 방 만들기, 방 찾기, 매칭 대기, 게임 방법, 설정, 계정
 import { S, el, mark, avatar, person, MAPS, GAME_MODES, modeOf, modeName, modePicker, pick, roleInfo, ROLES, mapName, level, toast, settings, saveSettings, txt } from './ui.js';
 import { api, send, reconnect } from './net.js';
+import { setVolume, initAudio } from '../audio.js';
+import { bgm } from '../bgm.js';
 import { mixer } from './mixer.js';
 import { raceHome } from './home.js';
 
@@ -77,7 +79,13 @@ export const screens = {
         el('p', { className: 'note' }, `KAIST 맵 ${MAPS[0].attribution} · 사진, 차량, 동물 모델의 출처: `, el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: '제작 정보' }))));
   },
   settings() {
+    const bgmLevel = el('output', { className: 'num', textContent: `${Math.round(settings.bgmVolume * 100)}%` });
     return el('main', { className: 'page' }, head('설정', chip()),
+      el('section', {}, el('h2', { textContent: '소리 크기' }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: settings.volume, 'aria-label': '소리 크기', oninput: e => { settings.volume = +e.target.value; initAudio(); setVolume(settings.volume); saveSettings(); } })),
+      el('section', {}, el('h2', { textContent: '배경음악' }),
+        el('div', { className: 'row' }, el('input', { id: 'bgmVolume', type: 'range', min: 0, max: 1, step: 0.05, value: settings.bgmVolume, 'aria-label': '배경음악 음량', oninput: e => { settings.bgmVolume = +e.target.value; bgm.setVolume(settings.bgmVolume); bgmLevel.textContent = `${Math.round(settings.bgmVolume * 100)}%`; saveSettings(); } }), bgmLevel),
+        el('label', {}, el('input', { type: 'checkbox', checked: settings.bgmMuted, 'aria-label': '배경음악 음소거', onchange: e => { settings.bgmMuted = e.target.checked; bgm.setMuted(settings.bgmMuted); saveSettings(); } }), ' 음소거')),
+      el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
       el('section', {}, el('h2', { textContent: '소리' }), mixer(), el('p', { className: 'note', textContent: '경기 중에도 위쪽 소리 단추로 바꿀 수 있어요.' })),
       el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['medium', '중간'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
       el('section', {}, el('h2', { textContent: '주행 연출' }), radios('camera', [['on', '켜기'], ['off', '끄기']], settings.motion ? 'on' : 'off', v => { settings.motion = v === 'on'; saveSettings(); }), el('p', { className: 'note', textContent: '출발 전 연출, 시야각 변화, 충돌 때 화면 흔들림이에요. 어지러우면 꺼 주세요.' })),

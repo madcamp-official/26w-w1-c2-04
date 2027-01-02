@@ -2,6 +2,9 @@
 import { wrap } from '/shared/track.js';
 import { CALLS } from '/shared/calls.js';
 import { createScene } from '../scene.js';
+import { initAudio, engine, fx, toggleMute } from '../audio.js';
+import { bgm } from '../bgm.js';
+import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, getTrack, settings } from './ui.js';
 import { createBooth } from '../booth.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 import { ambience, engine, fx, hush, rolling } from '../audio.js';
@@ -35,6 +38,7 @@ export function prepare(mapId, roles, teamIdx, mode, gameMode = 'TRIO') {
 }
 function clear() { scene?.dispose(); booth?.dispose(); scene = booth = null; $('canvas').replaceChildren(); $('boothCanvas').replaceChildren(); }
 export const trackVersion = mapId => getTrack(mapId).version;
+export function stop() { bgm.stop(); playing = false; replay = null; engine(0, false); releaseAll(); scene?.dispose(); scene = null; $('canvas').replaceChildren(); snaps = []; info = null; mine = []; }
 /** 장면의 텍스처와 모델이 준비될 때까지 */
 export const ready = () => (scene ?? booth)?.ready ?? Promise.resolve();
 export function stop() { playing = false; replay = null; hush(); releaseAll(); clear(); effects.clear(); curtain(false); snaps = []; info = null; mine = []; }
@@ -50,6 +54,8 @@ export function start(d, resumed = false) {
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
   playing = true; spare = [];
+  if (['FINISHED', 'RESULT'].includes(S.room?.state)) bgm.stop(); else bgm.start(d.mapId, d.matchId);
+  for (const r of KEYS) $('game').classList.toggle(r, has(r));
   for (const [k, v] of [['nav', has('nav')], ['steer', steers()], ['pedal', drives()], ['drive', has('drive')], ['booth', mine.length > 0 && !has('nav')], ['canboost', boosts()], ['duo', d.gameMode === 'DUO'], ['solo', has('nav') && steers() && drives()], ['hasmap', mapped()]]) $('game').classList.toggle(k, v);
   $('game').classList.toggle('versus', d.mode === 'versus'); $('game').classList.remove('replay');
   $('replaybar').hidden = true;
@@ -97,6 +103,13 @@ export function snap(d) {
 // 글로 된 알림 대신 화면 전체의 효과와 소리로 알린다 (effects.js)
 let blocked = false;
 function event(e) {
+  fx(e);
+  if (SAY[e]) toast(SAY[e]);
+  if (e === 'checkpoint') { flash('f-cp', 800); const n = last.cp; toast(`체크포인트 ${n}/${track.checkpoints.length}, ${track.checkpoints[n - 1]?.name ?? ''}`); }
+  if (e === 'mission' && !has('nav')) toast('앞이 막혔어요! 기어 담당이 미션 중');
+  if (e === 'go') { txt($('big'), '출발!'); setTimeout(() => txt($('big'), ''), 900); }
+  if (e === 'finish') { bgm.stop(); txt($('big'), '완주!'); flash('f-fin', 2500); }
+  if (e === 'crash' || e === 'wall') { scene?.bump(e === 'crash' ? 1 : 0.5); flash('f-hit'); navigator.vibrate?.(e === 'crash' ? 300 : 120); }
   effects.show(e, track.id);
   if (e === 'mission') blocked = true; if (e === 'solve') blocked = false;
   if (e === 'go') { txt($('big'), 'GO'); setTimeout(() => txt($('big'), ''), 900); }
@@ -125,6 +138,7 @@ $('arcBg').setAttribute('d', arcPath(-MAXDEG, MAXDEG, 110)); $('arcEnds').setAtt
 let needleK = 0;
 
 function hud(d) {
+  if (d.phase === 'finished' || d.forfeit) bgm.stop();
   if (d.phase === 'countdown') { const n = Math.ceil(d.cd); if (n !== shown && n > 0) { shown = n; txt($('big'), n); fx('count'); } }
   engine(d.rpm, d.phase !== 'finished', drives() ? d.thr : undefined, d.boost);
   const left = d.limit - d.clock, low = info.mode === 'versus' && left < 60;

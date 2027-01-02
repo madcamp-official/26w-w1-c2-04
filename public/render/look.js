@@ -30,6 +30,7 @@ export const LOOK = {
     terrain: { ground: 'jungle', rock: 'mossrock', shoulder: 'dirt', size: 5, rockSize: 9, tint: '#a8a07c', rockTint: '#c4c4a4' },
     avenue: [['palm', 23, 3.5, [0.8, 1.25]], ['giant', 27, 6.5, [0.75, 1.15]], ['broadleaf', 15, 8, [1.1, 1.9]], ['giant', 21, 17, [0.9, 1.4]], ['palm', 19, 13, [0.9, 1.4]], ['broadleaf', 13, 26, [1.5, 2.6]], ['giant', 24, 36, [1, 1.6]]], shafts: 46,
     line: '#c9a874', centre: '#c9a874', kerb: ['#6b4a2c', '#8a6a45'], grass: { count: 5200, color: ['#cfd6a8', '#b9c795', '#dcd9a6'], scale: [0.7, 1.5] },
+    falls: [{ p: 18.32, side: 1, d: 17, look: 62, size: { tall: 27, wide: 13 } }],
     extras: [{ type: 'logarch', p: 3.9 }, { type: 'logarch', p: 28.2 }, { type: 'temple', p: 10.2, side: 1, d: 26 }, { type: 'temple', p: 22.9, side: -1, d: 24 }],
   },
 };

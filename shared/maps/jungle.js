@@ -1,6 +1,6 @@
 export default {
-  mapId: 'jungle', version: 3, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 ~ 3분 30초', medals: [152, 205, 280],
-  description: '좁은 흙길과 진흙, 나무다리가 이어지는 밀림. 폭포 옆 벼랑길을 지나 강 하류로 빠져나옵니다.',
+  mapId: 'jungle', version: 4, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 ~ 3분 30초', medals: [152, 205, 280],
+  description: '좁은 흙길과 진흙, 나무다리가 이어지는 밀림. 길가로 쏟아지는 큰 폭포와 벼랑길을 지나 강 하류로 빠져나옵니다.',
   features: ['진흙 구간', '폭포 벼랑길', '거목 사이 숨은 길'],
   vehicleType: 'jeep', vehicleColor: '#4d6b2f',
   spawnPosition: { p: 0.35, d: 0 }, finish: 37.3,
@@ -14,10 +14,10 @@ export default {
     ],
     zones: [
       { from: 1.6, to: 2.5, surface: 'mud' }, { from: 5.4, to: 6.4, surface: 'mud' }, { from: 13.5, to: 14.6, surface: 'mud' }, { from: 16.2, to: 17, surface: 'wood' },
-      { from: 18.2, to: 19, surface: 'mud' }, { from: 24.4, to: 25.4, surface: 'water' }, { from: 30.5, to: 31.4, surface: 'mud' }, { from: 32.1, to: 32.7, surface: 'wood' }, { from: 34.4, to: 35.2, surface: 'mud' },
+      { from: 18.08, to: 18.5, surface: 'water' }, { from: 18.5, to: 19, surface: 'mud' }, { from: 24.4, to: 25.4, surface: 'water' }, { from: 30.5, to: 31.4, surface: 'mud' }, { from: 32.1, to: 32.7, surface: 'wood' }, { from: 34.4, to: 35.2, surface: 'mud' },
     ],
     structures: [{ from: 16.2, to: 17, type: 'bridge' }, { from: 32.1, to: 32.7, type: 'bridge' }],
-    edges: [{ from: 16.1, to: 17.1, edge: 'log' }, { from: 32, to: 32.8, edge: 'log' }, { from: 19.6, to: 22.4, edge: 'mossrock' }, { from: 8, to: 12, edge: 'mossrock' }],
+    edges: [{ from: 16.1, to: 17.1, edge: 'log' }, { from: 32, to: 32.8, edge: 'log' }, { from: 17.9, to: 18.75, edge: 'log' }, { from: 19.6, to: 22.4, edge: 'mossrock' }, { from: 8, to: 12, edge: 'mossrock' }],
     ramps: [{ at: 7.3, h: 1.2, len: 16 }, { at: 23.4, h: 1.2, len: 16 }],
   }],
   shortcuts: [
@@ -26,7 +26,7 @@ export default {
     { id: 'hollow', name: '거목 사이 숨은 길', half: 3.4, wall: 5, surface: 'dirt', edge: 'root',
       points: [[70, 615, 12], [62, 545, 14], [25, 480, 17], [-5, 430, 18], [-22, 385, 18]], ramps: [{ at: 1.5, h: 1, len: 12 }] },
   ],
-  checkpoints: [{ p: 4.6, name: '첫 언덕' }, { p: 9, name: '이끼 절벽' }, { p: 14.8, name: '강가' }, { p: 18.6, name: '나무다리 건너' }, { p: 22.3, name: '폭포 위' }, { p: 26, name: '거목 숲' }, { p: 31.5, name: '하류' }, { p: 35.5, name: '정글 출구' }],
+  checkpoints: [{ p: 4.6, name: '첫 언덕' }, { p: 9, name: '이끼 절벽' }, { p: 14.8, name: '강가' }, { p: 18.6, name: '큰 폭포' }, { p: 22.3, name: '폭포 위' }, { p: 26, name: '거목 숲' }, { p: 31.5, name: '하류' }, { p: 35.5, name: '정글 출구' }],
   blockers: [
     { type: 'arrows', p: 3.4, skin: 'logs', title: '통나무가 쏟아졌다' },
     { type: 'whack', p: 7.6, skin: 'vines', title: '덩굴이 길을 뒤덮었다' },
@@ -52,7 +52,7 @@ export default {
   },
   terrain: {
     base: 4, ground: '#3f6b35', corridor: '#4b7a3b', noise: 6, noiseScale: 55,
-    hills: [[330, 470, 60, 22], [120, 340, 90, 20], [-180, 520, 110, 26], [480, 280, 90, 22], [110, 40, 80, 12], [-230, 90, 80, 14]],
+    hills: [[330, 470, 60, 22], [120, 340, 90, 20], [-180, 520, 110, 26], [480, 280, 90, 22], [612, 538, 30, 15], [110, 40, 80, 12], [-230, 90, 80, 14]],
     water: [{ type: 'river', width: 30, y: 1.5, color: '#2f9c95', points: [[362, 512], [395, 470], [432, 430], [442, 400], [455, 330], [520, 250], [640, 220]] },
       { type: 'river', width: 26, y: 1.5, color: '#2f9c95', points: [[-420, 360], [-350, 340], [-304, 322], [-250, 300], [-200, 280], [-130, 255]] }],
   },

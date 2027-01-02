@@ -8,22 +8,25 @@ import { Leaves, vine } from './structures.js';
 /** 동물 재질: 숨쉬고 고개를 돌리며, walk가 1이면 다리를 번갈아 내딛는다. 뼈대 없이 정점 셰이더로만 움직인다 */
 export function animal(mats, name, { feet = 4, own = false, tint } = {}) {
   const box = (mats.beasts ??= new Map()), key = own ? null : `${name}${tint ?? ''}`; if (key && box.has(key)) return box.get(key);
-  const u = { uT: { value: 0 }, uW: { value: 0 }, uB: { value: new THREE.Vector3(1, 1, feet) } };
+  const u = { uT: { value: 0 }, uW: { value: 0 }, uG: { value: new THREE.Vector4() }, uB: { value: new THREE.Vector3(1, 1, feet) } };
   const parts = mats.model(name).then(ps => {
     let H = 0.01, L = 0.01; for (const p of ps) { H = Math.max(H, p.geo.boundingBox.max.y); L = Math.max(L, p.geo.boundingBox.max.z); } u.uB.value.set(H, L, feet);
-    return ps.map(p => { const mat = mats.keep(p.mat.clone()); if (tint) mat.color.set(tint); mat.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uW; uniform vec3 uB;').replace('#include <begin_vertex>', `#include <begin_vertex>
+    return ps.map(p => { const mat = mats.keep(p.mat.clone()); if (tint) mat.color.set(tint); mat.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uW; uniform vec3 uB; uniform vec4 uG; // uG: 발걸음 위상, 질주, 고개 숙임, 위상을 밖에서 정하는가').replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         float aP = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z;
       #else
         float aP = modelMatrix[3].x * 0.37 + float(uB.x) * 3.0;
       #endif
-      float aH = position.y / uB.x, aLeg = clamp(1.0 - aH / 0.45, 0.0, 1.0), aS = uT * 12.0 + aP * (1.0 - uW) + (position.x > 0.0 ? 3.1416 : 0.0) + (uB.z > 3.0 && position.z < 0.0 ? 3.1416 : 0.0);
-      transformed.z += sin(aS) * aLeg * uW * uB.x * 0.26; transformed.y += max(0.0, cos(aS)) * aLeg * uW * uB.x * 0.1;
+      float aH = position.y / uB.x, aLeg = clamp(1.0 - aH / 0.45, 0.0, 1.0), aHind = uB.z > 3.0 && position.z < 0.0 ? 1.0 : 0.0, aL = position.x > 0.0 ? 1.0 : 0.0, aTrot = aL * 3.1416 + aHind * 3.1416, aGal = uB.z > 3.0 ? aL * 0.55 + aHind * 2.5 : aL * 3.1416, aS = mix(uT * 12.0 + aP * (1.0 - uW), uG.x, uG.w) + mix(aTrot, aGal, uG.y);
+      aLeg *= aLeg * (3.0 - 2.0 * aLeg);
+      transformed.z += sin(aS) * aLeg * uW * uB.x * (0.26 + uG.y * 0.2); transformed.y += max(0.0, cos(aS)) * aLeg * uW * uB.x * (0.1 + uG.y * 0.07); transformed.y += sin(uG.x + position.z / uB.y * 1.5) * uG.y * uB.x * 0.045 * (1.0 - aLeg); transformed.z += sin(uG.x) * uG.y * position.z * 0.07 * (1.0 - aLeg);
       float aHead = smoothstep(0.5, 1.0, aH) * smoothstep(-0.1, 0.7, position.z / uB.y), aK = 1.0 - uW * 0.6;
-      transformed.x += sin(uT * 0.8 + aP) * aHead * uB.x * 0.09 * aK; transformed.y += sin(uT * 0.57 + aP * 2.0) * aHead * uB.x * 0.04;
+      transformed.x += sin(uT * 0.8 + aP) * aHead * uB.x * 0.09 * aK; transformed.y += sin(uT * 0.57 + aP * 2.0) * aHead * uB.x * 0.04; transformed.y -= aHead * uG.z * uB.x * (0.5 + 0.03 * sin(uT * 7.0)); transformed.z += aHead * uG.z * uB.x * 0.12;
       transformed.xy *= 1.0 + sin(uT * 1.9 + aP) * 0.006;`); }; mat.customProgramCacheKey = () => 'beast'; return { geo: p.geo, mat }; });
   });
-  const a = { parts, set(t, walk) { u.uT.value = t; u.uW.value += (walk - u.uW.value) * 0.2; }, u }; if (key) box.set(key, a); return a;
+  const a = { parts, set(t, walk) { u.uT.value = t; u.uW.value += (walk - u.uW.value) * 0.2; },
+    /** 한 마리의 자세를 바로 정한다 */
+    pose(t, { walk, phase, run, head }) { u.uT.value = t; u.uW.value = walk; u.uG.value.set(phase, run, head, 1); }, u }; if (key) box.set(key, a); return a;
 }
 
 // [모델, 발 수, 무리 수, 한 무리 마리 수, 크기 범위, 길에서 떨어진 거리, 물가만, 색]
@@ -77,7 +80,7 @@ function birds({ root, track, mats, id, anim }) {
 }
 
 /** 정글: 길 위를 가로지르는 덩굴과 늘어진 줄기, 공중뿌리. 차와 카메라가 지나는 높이는 비워 둔다 */
-export function canopy({ root, track, mats, anim, plant }) {
+export function canopy({ root, track, mats, anim, plant, open = [] }) {
   const bark = mats.pbr('bark', { size: 1.1, color: '#a9a984' }), leaf = mats.keep(leaves(mats).clone()), sway = { value: 0 }, M = track.paths[0], GREEN = ['#3c7434', '#54913b', '#2c5b2b', '#77a548', '#47803a'];
   const wind = m => { m.onBeforeCompile = s => { s.uniforms.uT = sway; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat wk = max(0.0, 8.5 - position.y) * 0.05; transformed.x += sin(uT * 1.1 + instanceMatrix[3].x + position.x * 0.6) * wk; transformed.z += cos(uT * 0.9 + instanceMatrix[3].z + position.x * 0.9) * wk;'); }; m.customProgramCacheKey = () => 'vine'; return m; }; wind(leaf); const stem = wind(mats.keep(bark.clone()));
   const V = 5, W = M.wall + 2.6, kinds = Array.from({ length: V }, (_, v) => {
@@ -92,7 +95,7 @@ export function canopy({ root, track, mats, anim, plant }) {
     const s = v % 2 ? 1 : -1; let p = [s * (W + 1.5), 5.4, 0]; const R = 0.34, limb = [p]; for (let i = 0; i < 6; i++) { const q = [p[0] - s * (1.7 + r() * 0.7), p[1] + 0.95 - i * 0.16, p[2] + (r() - 0.5) * 1.1]; limb.push(q); if (i < 2) seats.push({ p: q, r: R * (1 - i * 0.16) }); for (let c = 0; c < 20; c++) blade(L, q[0] + (r() - 0.5) * 2, q[1] + (r() - 0.3) * 1.1, q[2] + (r() - 0.5) * 2, 0.26 + r() * 0.3, r, GREEN[Math.floor(r() * 5)]); p = q; } vine(f, limb, R, R * 0.3, '#c9bb9c', '#64893f', 10);
     return [f.build({ smooth: 1 }), L.build(), seats];
   });
-  const lists = kinds.map(() => []), crown = []; for (const P of track.paths) for (let s = 12, i = 0; s < P.length - 8; s += P.index ? 10 : 8.5, i++) { const q = track.at(P.index, s + (hash(i, 7) - 0.5) * 4, 0), dense = 0.5 + 0.5 * Math.sin(s / 46 + P.index); if (q.struct || q.gap || hash(i, 5 + P.index) > 0.45 + dense * 0.5) continue; if (track.checkpoints.some(c => !P.index && Math.abs(c.s - s) < 8) || !P.index && (Math.abs(track.finish - s) < 9 || track.blockers.some(b => Math.abs(b.s - s) < 9))) continue; lists[Math.floor(hash(i, 3) * V)].push({ x: q.x, y: q.y, z: q.z, ry: q.h + (hash(i, 9) > 0.5 ? Math.PI : 0), sx: (P.wall + 2.6) / W, k: 1 });
+  const lists = kinds.map(() => []), crown = []; for (const P of track.paths) for (let s = 12, i = 0; s < P.length - 8; s += P.index ? 10 : 8.5, i++) { const q = track.at(P.index, s + (hash(i, 7) - 0.5) * 4, 0), dense = 0.5 + 0.5 * Math.sin(s / 46 + P.index); if (q.struct || q.gap || open.some(([a, b]) => !P.index && s > a && s < b) || hash(i, 5 + P.index) > 0.45 + dense * 0.5) continue; if (track.checkpoints.some(c => !P.index && Math.abs(c.s - s) < 8) || !P.index && (Math.abs(track.finish - s) < 9 || track.blockers.some(b => Math.abs(b.s - s) < 9))) continue; lists[Math.floor(hash(i, 3) * V)].push({ x: q.x, y: q.y, z: q.z, ry: q.h + (hash(i, 9) > 0.5 ? Math.PI : 0), sx: (P.wall + 2.6) / W, k: 1 });
     if (dense > 0.45) for (const d of [-1, 1]) { const c = track.at(P.index, s, d * (P.wall * 0.72 + hash(i, d) * 2.5)); crown.push({ x: c.x, y: c.y + 8.3 + hash(i, 11 + d) * 1.5, z: c.z, ry: hash(i) * 6, k: 1.25 + hash(i, 12) * 0.9 }); } }
   kinds.forEach(([a, b], v) => { if (!lists[v].length) return; root.add(instances(a, lists[v], { material: stem, cell: 70, range: [0, 190], receive: true }), instances(b, lists[v], { material: leaf, cell: 70, range: [0, 190], receive: true })); });
   // 가지에 앉거나 덩굴에 매달린 원숭이. 길 위 이벤트에 나오는 원숭이와 같은 모델이다

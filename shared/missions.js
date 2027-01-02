@@ -2,7 +2,7 @@
 // 맵 데이터(getTrack)는 모두가 함께 쓰므로 고치지 않는다. 경기마다 이 계획을 따로 들고 다닌다.
 
 const P = (type, skin, title, help) => ({ type, skin, title, help });
-/** 맵마다 후보 여덟. 앞의 여섯은 예전부터 있던 것이다 */
+/** 맵마다 후보 일곱이나 여덟 */
 export const POOL = {
   kaist: [
     P('wires', 'signalbox', '신호 제어함이 고장 났다'), P('timing', 'gate', '주차 차단기가 내려와 있다'), P('quiz', 'quizgate', '무인 게이트가 문제를 낸다'),
@@ -11,12 +11,12 @@ export const POOL = {
   ],
   wasteland: [
     P('horn', 'lizards', '사막 도마뱀 떼가 길에 누웠다'), P('tune', 'jammer', '교란 전파 탑이 길을 잠갔다'), P('arrows', 'scrap', '고철 더미가 무너졌다'),
-    P('memory', 'laser', '버려진 경비 레이저가 살아 있다'), P('wires', 'bomb', '약탈자가 폭발물을 깔아 두었다'), P('code', 'bunker', '전초기지 철문이 잠겨 있다'),
+    P('memory', 'laser', '버려진 경비 레이저가 살아 있다'), P('wires', 'fence', '약탈자가 전기 철조망을 쳐 두었다', '위에 적힌 색 순서대로 전선의 숫자 키를 눌러 전기를 끊으세요.'), P('code', 'bunker', '전초기지 철문이 잠겨 있다'),
     P('timing', 'crusher', '고철 압착기가 쉬지 않고 내리친다', '바늘이 색칠된 구간에 있을 때 스페이스. 세 번 맞추면 압착기가 멈춰요.'), P('whack', 'sheets', '녹슨 철판 담이 길을 막았다', '빛나는 철판의 숫자 키를 재빨리 눌러 뜯어내세요.'),
   ],
   frozen: [
     P('horn', 'goats', '산양 떼가 길을 막았다'), P('whack', 'icewall', '얼음벽이 길을 막았다'), P('arrows', 'snow', '눈사태로 길이 묻혔다'),
-    P('timing', 'portcullis', '철창이 내려와 있다'), P('code', 'pass', '산악 관문이 잠겨 있다'), P('balance', 'winch', '설상차가 길을 막고 빠졌다'),
+    P('timing', 'portcullis', '철창이 내려와 있다'), P('code', 'pass', '산악 관문이 잠겨 있다'),
     P('wires', 'generator', '얼어붙은 발전기가 제설문을 붙들고 있다', '위에 적힌 색 순서대로 전선의 숫자 키를 눌러 끊으세요.'), P('memory', 'crystals', '얼음 수정이 빛을 되풀이한다', '수정이 빛나는 순서를 외웠다가 숫자 키 1~4로 똑같이 누르세요.'),
   ],
   jungle: [
@@ -42,5 +42,6 @@ export function drawMissions(mapId, seed, { n = 6, code = true } = {}) {
 /** 자리에 종류를 얹은 장애물 목록. 계획이 없는 예전 경기는 맵에 적힌 원래 배치를 쓴다 */
 export function blockersOf(track, missions) {
   if (!missions) return track.blockers;
-  return track.blockers.map((b, i) => ({ ...b, ...POOL[track.id].find(p => p.type === missions[i]) }));
+  const pool = POOL[track.id]; // 지금은 없어진 종류가 적힌 예전 계획은 다른 것으로 채운다
+  return track.blockers.map((b, i) => ({ ...b, ...(pool.find(p => p.type === missions[i]) ?? pool.find(p => !missions.includes(p.type)) ?? pool[0]) }));
 }

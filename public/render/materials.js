@@ -15,7 +15,7 @@ export const QUALITY = {
 };
 
 /** 여러 조각으로 된 모델. 조각마다 가운데를 맞추지 않고 서로의 자리를 지킨다 */
-const WHOLE = new Set(['goose', 'goat', 'penguin', 'emperor', 'polarbear', 'komodo', 'lizard', 'macaque', 'buck', 'camel', 'vulture', 'parrot', 'seal', 'jaguar', 'bicycle', 'scooter', 'robot', 'snowmobile', 'snowman', 'busstop', 'totem']);
+const WHOLE = new Set(['goose', 'goat', 'penguin', 'emperor', 'polarbear', 'komodo', 'lizard', 'macaque', 'buck', 'camel', 'vulture', 'parrot', 'seal', 'jaguar', 'bicycle', 'scooter', 'robot', 'snowman', 'busstop', 'totem']);
 const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 
 export function softParticle() {
@@ -90,18 +90,22 @@ export function createMaterials(mapId, quality, renderer) {
     return m;
   }
 
+  /** 셔터가 열린 동안 바닥이 흘러간 거리(월드 m). 빠르게 달리면 노면 무늬가 진행 방향으로 번진다 */
+  const flow = { value: new THREE.Vector2() };
   /** 노면. uv = (중심선에서의 거리 m, 진행 거리 m), 정점색 r=밝기, a는 가장자리 섞기 */
   function road({ name, size = 4, tint = '#ffffff', rough = 0.9, bump = 0.8, soft = false, ruts = 0, rutColor = '#000000', wet = 0, metal = 0, layer = 2, along = false }) {
     const m = keep(new THREE.MeshStandardMaterial({ vertexColors: true, color: tint, roughness: rough, metalness: metal, transparent: soft, depthWrite: !soft, map: tex(`tex/${name}_d.webp`, { srgb: true }), polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 2 }));
-    const u = { tNoise: { value: noise }, tN: { value: Q.normals ? tex(`tex/${name}_n.webp`) : null }, uS: { value: 1 / size }, uRut: { value: ruts }, uRutC: { value: new THREE.Color(rutColor) }, uWet: { value: wet } };
+    const u = { tNoise: { value: noise }, tN: { value: Q.normals ? tex(`tex/${name}_n.webp`) : null }, uS: { value: 1 / size }, uRut: { value: ruts }, uRutC: { value: new THREE.Color(rutColor) }, uWet: { value: wet }, uFlow: flow };
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, u); wpos(s);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 road; varying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = road;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vW; varying vec3 vWN; varying vec3 vR; uniform sampler2D tNoise, tN; uniform float uS, uRut, uWet; uniform vec3 uRutC; float gWet;`)
+        varying vec3 vW; varying vec3 vWN; varying vec3 vR; uniform sampler2D tNoise, tN; uniform float uS, uRut, uWet; uniform vec3 uRutC; uniform vec2 uFlow; float gWet;`)
         .replace('#include <map_fragment>', `
         vec2 ruv = ${along ? 'vR.xy' : 'vW.xz'} * uS; vec3 mid = texture2D(tNoise, vW.xz / 23.0).rgb; vec3 lng = texture2D(tNoise, vec2(vR.x / 5.0, vR.y / 90.0)).rgb; vec3 fine = texture2D(tNoise, vW.xz / 5.0).rgb;
-        vec3 c = ${along ? 'texture2D(map, ruv).rgb' : 'mix(texture2D(map, ruv).rgb, texture2D(map, ruv * 0.41 + 0.2).rgb, 0.35)'} * (0.82 + mid.r * 0.36);
+        vec3 c = ${along ? 'texture2D(map, ruv).rgb' : 'mix(texture2D(map, ruv).rgb, texture2D(map, ruv * 0.41 + 0.2).rgb, 0.35)'};
+        ${Q.near ? `{ vec2 gx = dFdx(ruv), gy = dFdy(ruv); if (dot(uFlow, uFlow) > 0.004) { vec2 f = ${along ? 'vec2(0.0, length(uFlow))' : 'uFlow'} * uS; vec3 b = (textureGrad(map, ruv + f * 0.5, gx, gy).rgb + textureGrad(map, ruv - f * 0.5, gx, gy).rgb + textureGrad(map, ruv + f * 0.25, gx, gy).rgb + textureGrad(map, ruv - f * 0.25, gx, gy).rgb) * 0.25; c = mix(c, b, 0.85); } }` : ''}
+        c *= 0.82 + mid.r * 0.36;
         float w = abs(abs(vR.x + (lng.r - 0.5) * 1.1) - 0.95), w2 = abs(abs(vR.x + (mid.r - 0.5) * 1.6) - 2.5);
         float rut = (1.0 - smoothstep(0.12, 0.55, w)) * (0.55 + lng.g * 0.9) + (1.0 - smoothstep(0.05, 0.5, w2)) * 0.5 * lng.b;
         c = mix(c, uRutC, clamp(rut * uRut, 0.0, 0.85));
@@ -136,7 +140,7 @@ export function createMaterials(mapId, quality, renderer) {
     return models.get(name);
   };
   return {
-    Q, tex, pbr, terrain, road, model, keep, noise, aniso, pending,
+    id: mapId, Q, tex, pbr, terrain, road, flow, model, keep, noise, aniso, pending,
     ready: () => Promise.all(pending),
     dispose() { dead = true; for (const t of textures.values()) t.dispose(); for (const m of materials) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } noise.dispose(); models.clear(); },
   };

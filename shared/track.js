@@ -30,7 +30,7 @@ export const OBSTACLES = {
   oil: { w: 1.8, l: 1.8, keep: 1, fx: 'oil' },
   // 맵마다 다른 것들
   scooter: { w: 0.5, l: 0.7, keep: 0.75, fx: 'cone' }, bike: { w: 0.5, l: 0.9, keep: 0.7, fx: 'cone' },
-  tyres: { w: 1, l: 1, keep: 0.6, fx: 'cone' }, mine: { w: 0.7, l: 0.7, keep: 0.4, fx: 'blast' },
+  tyres: { w: 1, l: 1, keep: 0.6, fx: 'cone' },
   iceblock: { w: 1.1, l: 1.1, keep: 0.35, fx: 'crash' }, snowman: { w: 0.7, l: 0.7, keep: 0.65, fx: 'cone' }, blackice: { w: 2, l: 2.6, keep: 1, fx: 'oil' },
   stump: { w: 0.9, l: 0.9, keep: 0.3, fx: 'crash' }, totem: { w: 0.7, l: 0.7, keep: 0.45, fx: 'crash' }, mudpit: { w: 2, l: 2.2, keep: 0.85, fx: 'oil' },
 };
@@ -43,7 +43,7 @@ export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const lerp = (a, b, f) => a + (b - a) * f;
 
 // 주행 규칙이 바뀌면 올린다. 예전 규칙으로 세운 기록과 섞이지 않게 버전에 함께 들어간다
-const RULES = 3;
+const RULES = 4;
 export function mapVersion(data) {
   let h = 2166136261;
   for (const c of JSON.stringify(data)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);

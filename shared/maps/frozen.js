@@ -1,5 +1,5 @@
 export default {
-  mapId: 'frozen', version: 3, name: 'FROZEN PEAK', difficulty: '중상급', level: 3, estimate: '2분 ~ 3분 30초', medals: [150, 205, 275],
+  mapId: 'frozen', version: 4, name: 'FROZEN PEAK', difficulty: '중상급', level: 3, estimate: '2분 ~ 3분 30초', medals: [150, 205, 275],
   description: '눈 덮인 산을 올라 터널과 다리를 지나 내려오는 랠리 코스. 빙판에서는 미리, 부드럽게.',
   features: ['빙판과 눈길', '터널과 철교', '얼어붙은 호수 횡단'],
   vehicleType: 'rally', vehicleColor: '#1f5fa8',
@@ -28,7 +28,7 @@ export default {
     { type: 'arrows', p: 12.1, skin: 'snow', title: '눈사태로 길이 묻혔다' },
     { type: 'timing', p: 21.6, skin: 'portcullis', title: '터널 차단기가 내려와 있다' },
     { type: 'code', p: 26.4, skin: 'pass', title: '산악 관문이 잠겨 있다' },
-    { type: 'balance', p: 29.04, skin: 'winch', title: '설상차가 길을 막고 빠졌다' },
+    { type: 'wires', p: 29.04, skin: 'generator', title: '얼어붙은 발전기가 제설문을 붙들고 있다' },
   ],
   obstacles: [
     ['drift', 1.7, -3], ['snowman', 2.6, 2], ['rock', 3.2, 3.4], ['drift', 5.5, 2.8], ['iceblock', 7.6, -3.4], ['drift', 8.6, 3], ['iceblock', 10.5, 3.2], ['blackice', 13.1, -2.8],

@@ -2,7 +2,8 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { readFile, stat as fileStat } from 'node:fs/promises';
+import { readFile, readdir, stat as fileStat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { openDb } from './db.js';
@@ -14,6 +15,21 @@ import { createApi, sameOrigin } from './api.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
 const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/vendor/jsm/': 'node_modules/three/examples/jsm', '/': 'public' };
+// 화면 파일의 버전. 파일이 하나라도 바뀌면 달라진다.
+// Cloudflare 같은 프록시가 no-cache를 긴 캐시로 바꿔도, 새 HTML이 예전 JS와 섞이지 않게 주소를 /v-<버전>/으로 나눈다
+let build = { at: -Infinity, id: null };
+function buildId() {
+  if (performance.now() - build.at < 1000) return build.id;
+  const id = (async () => {
+    const list = (await Promise.all(['public', 'shared'].map(async d => (await readdir(path.join(ROOT, d), { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => path.join(f.parentPath, f.name))))).flat();
+    list.push(path.join(ROOT, 'package-lock.json'));
+    const rows = await Promise.all(list.sort().map(async f => { const s = await fileStat(f); return `${path.relative(ROOT, f)} ${s.size} ${Math.round(s.mtimeMs)}`; }));
+    return createHash('sha256').update(rows.join('\n')).digest('hex').slice(0, 12);
+  })();
+  build = { at: performance.now(), id }; id.catch(() => { build.at = -Infinity; }); return id;
+}
+const versioned = (html, v) => html.replace(/(href|src)="(?![a-z]+:|[/#])/g, `$1="/v-${v}/`)
+  .replace(/<script type="importmap">.*?<\/script>/s, `<script type="importmap">${JSON.stringify({ imports: { three: `/v-${v}/vendor/three/three.module.js`, '/vendor/': `/v-${v}/vendor/`, '/shared/': `/v-${v}/shared/` } })}</script>`);
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
 const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset']);
@@ -40,10 +56,12 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
     try {
       const url = new URL(req.url, 'http://x'); if (url.pathname.startsWith('/api/')) return await api(req, res, url, ipOf(req));
       let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
+      const tag = /^\/v-([0-9a-f]{12})(\/.+)$/.exec(p); if (tag) p = tag[2];
+      if (p === '/index.html') { const html = versioned(await readFile(path.join(ROOT, 'public/index.html'), 'utf8'), await buildId()); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(html); }
       const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
       if (!file.startsWith(base + path.sep)) throw new Error('outside');
       const st = await fileStat(file); if (!st.isFile()) throw new Error('not a file');
-      const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, cache = p.startsWith('/fonts/') ? 'public, max-age=2592000' : 'no-cache';
+      const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, cache = tag ? (tag[1] === await buildId() ? 'public, max-age=31536000, immutable' : 'no-store') : p.startsWith('/fonts/') ? 'public, max-age=2592000' : 'no-cache';
       res.setHeader('etag', etag); res.setHeader('cache-control', cache);
       if (String(req.headers['if-none-match'] ?? '').replace(/^W\//, '') === etag) { res.writeHead(304); return res.end(); }
       const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8' }); res.end(body);

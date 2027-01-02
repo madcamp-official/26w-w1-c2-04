@@ -11,7 +11,8 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate-sqlite.mjs",
     "test:voice": "node --test test/voice.test.js",
     "test:voice:browser": "node test/voice-browser.mjs",
-    "voice:check-https": "node scripts/check-voice-https.mjs"
+    "voice:check-https": "node scripts/check-voice-https.mjs",
+    "test:bgm": "node test/bgm-browser.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1",

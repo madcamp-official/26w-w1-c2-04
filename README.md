@@ -17,6 +17,14 @@ npm start
 - KCLOUD는 VPN 안에서 접근하며 22·80·443 방화벽 정책을 유지합니다. 음성용 HTTPS/WSS 설정과 VPN P2P 검증은 [VOICE_API.md](VOICE_API.md)를 참고하세요.
 - 인터넷에 공개하려면 HTTPS를 처리하는 리버스 프록시 뒤에 두세요. `x-forwarded-proto: https`가 오면 세션 쿠키에 Secure가 붙습니다.
 
+## 배경음악
+
+`public/assets/audio/bgm/`의 사용자 제공 MP3만 사용합니다: KAIST CAMPUS → `kaist.mp3`, WASTELAND → `wasteland.mp3`, FROZEN PEAK → `frozen.mp3`, JUNGLE RUSH → `jungle.mp3`.
+
+모든 경기의 시작/재개 경로에서 선택된 맵만 불러와 반복 재생하고, 완주·경기 종료·방 퇴장 시 600ms 동안 페이드아웃합니다. 기본 음량은 25%이며 설정 화면의 배경음악 음량·음소거를 localStorage에 보관합니다. 효과음/M키 및 음성 채팅 음량과 분리되어 있습니다. 브라우저가 자동 재생을 막으면 다음 클릭·터치·키 입력에서 진행 중인 경기의 음악만 재개합니다. 리플레이에는 BGM을 추가하지 않습니다.
+
+`npm run test:bgm`은 실제 MP3의 재생·반복·맵 전환·자동 재생 제한·설정 저장·페이드 중 재경기·각 모드의 경기 이벤트 연동을 Chrome에서 확인합니다. 다른 Chromium 계열 설치 경로는 `BGM_BROWSER` 환경변수로 지정할 수 있습니다.
+
 ## 조작
 
 | 역할 | 보이는 것 | 조작 |

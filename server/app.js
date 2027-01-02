@@ -13,7 +13,7 @@ import { Matchmaker } from './matchmaking.js';
 import { createApi, sameOrigin } from './api.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.mp3': 'audio/mpeg' };
 const MOUNTS = { '/shared/': 'shared', '/vendor/three/': 'node_modules/three/build', '/': 'public' };
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
@@ -43,7 +43,9 @@ export async function startServer({ port = 3000, dbFile, databaseUrl = process.e
       let p = decodeURIComponent(url.pathname); if (p === '/') p = '/index.html';
       const mount = Object.keys(MOUNTS).find(m => p.startsWith(m)), base = path.join(ROOT, MOUNTS[mount]), file = path.join(base, p.slice(mount.length));
       if (!file.startsWith(base + path.sep)) throw new Error('outside');
-      const body = await readFile(file); res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
+      const body = await readFile(file);
+      if (path.extname(file) === '.mp3') res.setHeader('content-length', body.length);
+      res.writeHead(200, { 'content-type': (MIME[path.extname(file)] ?? 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(body);
     } catch { if (!res.headersSent) res.writeHead(404); res.end('not found'); }
   });
 

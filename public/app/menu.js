@@ -2,6 +2,7 @@
 import { S, el, mark, avatar, person, MAPS, MODE, ROLES, mapName, level, toast, settings, saveSettings, txt } from './ui.js';
 import { api, send, reconnect } from './net.js';
 import { setVolume, initAudio } from '../audio.js';
+import { bgm } from '../bgm.js';
 import { raceHome } from './home.js';
 
 export const nav = { go: () => {} };
@@ -64,8 +65,12 @@ export const screens = {
         el('p', { className: 'note', textContent: `KAIST 맵 ${MAPS[0].attribution}` })));
   },
   settings() {
+    const bgmLevel = el('output', { className: 'num', textContent: `${Math.round(settings.bgmVolume * 100)}%` });
     return el('main', { className: 'page' }, head('설정', chip()),
       el('section', {}, el('h2', { textContent: '소리 크기' }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: settings.volume, 'aria-label': '소리 크기', oninput: e => { settings.volume = +e.target.value; initAudio(); setVolume(settings.volume); saveSettings(); } })),
+      el('section', {}, el('h2', { textContent: '배경음악' }),
+        el('div', { className: 'row' }, el('input', { id: 'bgmVolume', type: 'range', min: 0, max: 1, step: 0.05, value: settings.bgmVolume, 'aria-label': '배경음악 음량', oninput: e => { settings.bgmVolume = +e.target.value; bgm.setVolume(settings.bgmVolume); bgmLevel.textContent = `${Math.round(settings.bgmVolume * 100)}%`; saveSettings(); } }), bgmLevel),
+        el('label', {}, el('input', { type: 'checkbox', checked: settings.bgmMuted, 'aria-label': '배경음악 음소거', onchange: e => { settings.bgmMuted = e.target.checked; bgm.setMuted(settings.bgmMuted); saveSettings(); } }), ' 음소거')),
       el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
       el('section', {}, el('h2', { textContent: '시네마틱 배경 모션' }), radios('menu3d', [['on', '켜기'], ['off', '끄기']], settings.menu3d ? 'on' : 'off', v => { settings.menu3d = v === 'on'; saveSettings(); })));
   },

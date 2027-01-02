@@ -3,6 +3,7 @@ import { wrap } from '/shared/track.js';
 import { CALLS } from '/shared/calls.js';
 import { createScene } from '../scene.js';
 import { initAudio, engine, fx, toggleMute } from '../audio.js';
+import { bgm } from '../bgm.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, getTrack, settings } from './ui.js';
 import { send } from './net.js';
 
@@ -21,7 +22,7 @@ export function prepare(mapId, roles, teamIdx, mode) {
   scene = createScene(c, track, { quality: settings.quality === 'low' ? 0.5 : 1, color: mode === 'versus' ? TEAM[teamIdx].color : undefined });
 }
 export const trackVersion = mapId => getTrack(mapId).version;
-export function stop() { playing = false; replay = null; engine(0, false); releaseAll(); scene?.dispose(); scene = null; $('canvas').replaceChildren(); snaps = []; info = null; mine = []; }
+export function stop() { bgm.stop(); playing = false; replay = null; engine(0, false); releaseAll(); scene?.dispose(); scene = null; $('canvas').replaceChildren(); snaps = []; info = null; mine = []; }
 export const active = () => playing;
 
 // ---------- 시작 / 재개 ----------
@@ -33,6 +34,7 @@ export function start(d, resumed = false) {
   if (fresh) { shown = null; if (!resumed) { wheel = 0; scene?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
   playing = true; spare = [];
+  if (['FINISHED', 'RESULT'].includes(S.room?.state)) bgm.stop(); else bgm.start(d.mapId, d.matchId);
   for (const r of KEYS) $('game').classList.toggle(r, has(r));
   $('game').classList.toggle('versus', d.mode === 'versus'); $('game').classList.remove('replay');
   $('replaybar').hidden = true;
@@ -86,7 +88,7 @@ function event(e) {
   if (e === 'checkpoint') { flash('f-cp', 800); const n = last.cp; toast(`체크포인트 ${n}/${track.checkpoints.length}, ${track.checkpoints[n - 1]?.name ?? ''}`); }
   if (e === 'mission' && !has('nav')) toast('앞이 막혔어요! 기어 담당이 미션 중');
   if (e === 'go') { txt($('big'), '출발!'); setTimeout(() => txt($('big'), ''), 900); }
-  if (e === 'finish') { txt($('big'), '완주!'); flash('f-fin', 2500); }
+  if (e === 'finish') { bgm.stop(); txt($('big'), '완주!'); flash('f-fin', 2500); }
   if (e === 'crash' || e === 'wall') { scene?.bump(e === 'crash' ? 1 : 0.5); flash('f-hit'); navigator.vibrate?.(e === 'crash' ? 300 : 120); }
 }
 
@@ -101,6 +103,7 @@ $('arcBg').setAttribute('d', arcPath(-MAXDEG, MAXDEG, 110)); $('arcEnds').setAtt
 let needleK = 0;
 
 function hud(d) {
+  if (d.phase === 'finished' || d.forfeit) bgm.stop();
   if (d.phase === 'countdown') { const n = Math.ceil(d.cd); if (n !== shown && n > 0) { shown = n; txt($('big'), n); fx('count'); } }
   engine(d.rpm, d.phase !== 'finished');
   const left = d.limit - d.clock, low = info.mode === 'versus' && left < 60;

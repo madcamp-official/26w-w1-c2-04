@@ -44,9 +44,12 @@ test('PostgreSQL migration: all tables, binary blobs, sequences, populated-targe
   const room=sqlite.saveRoom({code:'AAAA',mode:'coop',origin:'custom',visibility:'private',mapId:'kaist',timeLimit:300,hostId:user.id,state:'ROOM_LOBBY'});
   sqlite.saveMember(room,user.id,0,'nav');
   const matchId=sqlite.startMatch({roomId:room,mode:'practice',origin:'custom',mapId:'kaist',mapVersion:'1',timeLimit:300});
-  sqlite.raw.prepare('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(matchId,0,1,123.456,6,1,1,'finish',Buffer.from([0,1,255])); sqlite.close();
+  sqlite.raw.prepare('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(matchId,0,1,123.456,6,1,1,'finish',Buffer.from([0,1,255]));
+  // 드리프트·부스터 열이 생기기 전의 DB를 흉내 낸다
+  for(const c of ['drifts','boosts']) sqlite.raw.exec(`ALTER TABLE match_results DROP COLUMN ${c}`);
+  sqlite.raw.prepare('INSERT INTO match_results VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(matchId,0,20,10,1,0,0,0,0,3,0,'[]'); sqlite.close();
   const report=await migrate({source,databaseUrl:url,schema});
-  assert.equal(report.tables.users.source,1);assert.equal(report.tables.match_teams.target,1);
+  assert.equal(report.tables.users.source,1);assert.equal(report.tables.match_teams.target,1);assert.equal(report.tables.match_results.target,1);
   await assert.rejects(migrate({source,databaseUrl:url,schema}),/Target must be empty/);
   const count=await pool.query(`SELECT count(*) AS n FROM ${schema}.users`); assert.equal(Number(count.rows[0].n),1);
 });

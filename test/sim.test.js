@@ -9,16 +9,27 @@ const DT = 1 / 60, K = getTrack('kaist');
 const racing = (t = K) => { const g = new Game(t); while (g.phase === 'countdown') g.step(DT); return g; };
 const run = (g, n) => { for (let i = 0; i < n; i++) g.step(DT); };
 
-test('중립에서는 나아가지 않고, 1단을 넣으면 출발한다', () => {
-  const g = racing(); g.input.thr = 1; run(g, 120); assert.ok(Math.abs(g.v) < 0.5);
-  g.shift(1); run(g, 120); assert.ok(g.v > 5);
+test('자동 변속: 악셀만 밟으면 출발해 단이 올라가고, 멈춰서 브레이크를 밟으면 후진한다', () => {
+  const g = racing(), P = K.main; let top = 1; g.input.thr = 1;
+  run(g, 90); assert.ok(g.v > 5);
+  for (let i = 0; i < 60; i++) { g.v = 24; g.d = 0; g.step(DT); top = Math.max(top, g.gear); } assert.ok(top >= 3); void P;
+  g.input = { steer: 0, thr: 0, brk: 1 }; run(g, 260); assert.equal(g.gear, -1); assert.ok(g.v < -1, `후진 ${g.v}`);
+  g.input = { steer: 0, thr: 1, brk: 0 }; run(g, 120); assert.ok(g.gear >= 1 && g.v > 1);
+});
+const wide = () => loadMap({ ...MAPS[0], mapId: 'pad', roadSegments: [{ id: 'main', half: 300, wall: 400, points: [[0, -800, 0], [0, 0, 0], [0, 800, 0]] }], shortcuts: [], blockers: [], obstacles: [], checkpoints: [{ p: 1 }], finish: 1.9 });
+test('드리프트로 게이지를 채우면 부스터가 생기고, 두 개까지만 모인다', () => {
+  const g = racing(wide()); g.v = 20; g.input = { steer: 1, thr: 1, brk: 0, drift: true }; let slip = 0, n = 0;
+  while (g.boosts < 1 && n++ < 600) { g.step(DT); slip = Math.max(slip, Math.abs(g.lat)); }
+  console.log('부스터 1개까지', (n * DT).toFixed(1), '초, 옆미끄럼', slip.toFixed(1), 'm/s, 속도', g.v.toFixed(1)); assert.ok(g.boosts === 1 && n > 90 && n < 360 && slip > 3);
+  run(g, 1200); assert.ok(g.boosts <= 2);
+  const s = racing(wide()); s.v = 20; s.input = { steer: 1, thr: 1, brk: 0, drift: false }; run(s, 300); assert.equal(s.gauge, 0);
+});
+test('부스터는 모은 만큼만 쓰고, 쓰면 더 빨라진다', () => {
+  const go = b => { const g = racing(wide()); g.v = 20; g.boosts = b; g.input.thr = 1; g.boost(); run(g, 120); return g; };
+  const a = go(0), b = go(1); assert.ok(a.events.includes('empty') && b.stats.boost === 1 && b.boosts === 0); assert.ok(b.v > a.v + 5, `${a.v} ${b.v}`);
 });
 test('핸들 오른쪽은 d를 증가시킨다', () => {
-  const g = racing(); g.input = { steer: 0.3, thr: 1, brk: 0 }; g.shift(1); run(g, 90); assert.ok(g.d > 0.3);
-});
-test('악셀을 밟고 변속하면 갈리고, 떼면 부드럽다', () => {
-  const g = racing(); g.input.thr = 1; g.shift(1); run(g, 120); g.shift(1); assert.equal(g.stats.grind, 1);
-  g.input.thr = 0; run(g, 60); g.shift(1); assert.equal(g.stats.grind, 1);
+  const g = racing(); g.input = { steer: 0.3, thr: 1, brk: 0 }; run(g, 90); assert.ok(g.d > 0.3);
 });
 test('정보 분리: 도로는 시야, 회전수·암호는 나눠 본다', () => {
   const g = racing(); g.mission = { i: 3, type: 'code', seq: [1, 2, 3, 4], n: 0, lock: 0 };

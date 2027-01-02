@@ -24,13 +24,14 @@ export class Match {
     const note = (k, v) => { player.inputs++; if (player.log.length < MAX_LOG) player.log.push([+g.time.toFixed(2), k, v]); };
     if (m.t === 'steer' && has('steer')) { const v = num(m.v, -1, 1); if (v === null || v === g.input.steer) return false; g.input.steer = v; note('s', +v.toFixed(2)); return true; }
     if (m.t === 'pedal' && has('pedal')) { const a = num(m.thr, 0, 1), b = num(m.brk, 0, 1); if (a === null || b === null) return false; Object.assign(g.input, { thr: a, brk: b }); note('p', [a, b]); return true; }
-    if (!has('nav') || g.phase !== 'race' && m.t !== 'gear') return false;
-    if (m.t === 'gear' && (m.d === 1 || m.d === -1)) { g.shift(m.d); note('g', m.d); return true; }
+    if (m.t === 'drift' && has('steer')) { if (typeof m.on !== 'boolean') return false; g.input.drift = m.on; note('d', +m.on); return true; }
+    if (!has('nav') || g.phase !== 'race') return false;
+    if (m.t === 'boost') { g.boost(); note('b', 1); return true; }
     if (m.t === 'act' && (typeof m.v === 'number' || typeof m.v === 'string' && /^[LURD]$/.test(m.v))) { g.missionInput(m.v); note('a', m.v); return true; }
     if (m.t === 'reset') { g.reset(); note('r', 1); return true; }
     return false;
   }
-  release(team, role) { const i = team.game.input; if (role === 'steer') i.steer = 0; if (role === 'pedal') i.thr = i.brk = 0; }
+  release(team, role) { const i = team.game.input; if (role === 'steer') { i.steer = 0; i.drift = false; } if (role === 'pedal') i.thr = i.brk = 0; }
   setOnline(userId, on) { const f = this.find(userId); if (!f) return; f.player.online = on; if (!on) return f.player.roles.forEach(r => this.release(f.team, r)); f.player.offT = 0; if (f.player.stash && !f.player.left) { const v = this.vacant(f.team); f.player.roles = f.player.stash.filter(r => v.includes(r)); f.player.stash = null; } }
   quit(userId) { const f = this.find(userId); if (!f) return; this.setOnline(userId, false); f.player.left = true; f.player.roles = []; }
   vacant(team) { const held = team.players.flatMap(p => p.roles); return ROLES.filter(r => !held.includes(r)); }
@@ -42,7 +43,7 @@ export class Match {
     const live = this.teams.filter(t => !t.forfeit && t.game.phase !== 'finished');
     for (const t of live) {
       const g = t.game; g.step(dt);
-      for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
+      for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && e !== 'empty' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
       g.events.length = 0;
       // 오래 끊긴 사람의 역할은 팀원이 이어받을 수 있게 풀어 둔다. 돌아왔을 때 아직 비어 있으면 되찾는다
       for (const p of t.players) if (!p.online && p.roles.length && (p.offT = (p.offT ?? 0) + dt) > COVER_AFTER) { p.stash = p.roles; p.roles = []; t.changed = true; }

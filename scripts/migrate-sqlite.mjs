@@ -26,6 +26,8 @@ export async function migrate({ source, databaseUrl, backupDir = resolve(dirname
     const report={backup:target,source:resolve(source),timezone:'UTC epoch milliseconds',tables:{}};
     for(const table of tables) {
       const rows=sqlite.prepare(`SELECT * FROM ${table}`).all();
+      // 드리프트·부스터 열이 없던 시절의 SQLite도 옮길 수 있게 기본값을 채운다
+      if(table==='match_results') for(const row of rows) { row.drifts??=0; row.boosts??=0; }
       for(const row of rows) {
         const columns=Object.keys(row),values=columns.map(k=>row[k] instanceof Uint8Array?Buffer.from(row[k]):row[k]);
         await client.query(`INSERT INTO ${table} (${columns.map(c=>`"${c}"`).join(',')}) VALUES (${values.map((_,i)=>`$${i+1}`).join(',')})`,values);

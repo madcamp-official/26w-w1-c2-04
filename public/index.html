@@ -37,16 +37,18 @@
       </div>
       <p id="angle"><span id="angDir">가운데</span> <b class="num" id="angNum">0°</b></p>
       <div class="keys"><kbd id="kA">A</kbd><span>핸들을 잡고 돌려도 돼요</span><kbd id="kD">D</kbd></div>
+      <button id="driftBtn" type="button"><strong>드리프트</strong> <kbd id="kDrift">스페이스</kbd><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span></button>
       <p class="secret" id="codeA"></p>
     </div>
     <div id="pedalPanel" class="panel">
       <div class="dialbox">
         <svg id="dial" viewBox="-110 -110 220 190" aria-hidden="true"></svg>
         <div class="dialnum"><output id="kmh" class="num">0</output><span>km/h</span></div>
-        <div class="gearnum"><output id="pGear" class="num">N</output><span>기어</span></div>
+        <div class="gearnum"><output id="pGear" class="num">D1</output><span>자동 변속</span></div>
       </div>
       <div id="rpm" role="img" aria-label="엔진 회전수"><i></i></div>
       <p id="rpmNote"></p>
+      <div class="boostrow"><span>부스터</span><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span></div>
       <div class="pedals">
         <button id="brk"><i></i><span>브레이크 <kbd>S</kbd></span><b class="num">0%</b></button>
         <button id="thr"><i></i><span>악셀 <kbd>W</kbd></span><b class="num">0%</b></button>
@@ -67,11 +69,7 @@
   <div id="navhud">
     <div id="mapbox"><canvas id="map" width="360" height="360"></canvas><small id="attr"></small></div>
     <div id="speedo"><span id="surface"></span><output id="navkmh" class="num">0</output><span>km/h</span></div>
-    <div id="gearbox">
-      <button data-gear="1" aria-label="기어 올리기">올림 <kbd>E</kbd></button>
-      <ol id="gears" class="num"></ol>
-      <button data-gear="-1" aria-label="기어 내리기">내림 <kbd>Q</kbd></button>
-    </div>
+    <button id="boostBtn" aria-label="부스터 쓰기"><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span><strong>부스터</strong><kbd>E</kbd></button>
     <div id="mission" hidden><header><b id="mTitle"></b><span id="mDist" class="num"></span></header><p id="mHelp"></p><div id="mBody"></div></div>
     <div id="navkeys"><button id="resetBtn">도로로 복귀 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button></div>
   </div>

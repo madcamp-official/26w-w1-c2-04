@@ -1,0 +1,18 @@
+[Unit]
+Description=Three in one car (game server)
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/three-in-one-car/app
+Environment=NODE_ENV=production PORT=8000 HOST=127.0.0.1 DB_FILE=/home/ubuntu/three-in-one-car/data/game.db
+ExecStart=/opt/node/bin/node server/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/three-in-one-car/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

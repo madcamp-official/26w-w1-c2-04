@@ -83,7 +83,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
         for (const t of teams) {
           (await q('INSERT INTO match_teams VALUES (?,?,?,?,?,?,?,?,?)').run(id, t.team, t.finished ? 1 : 0, t.time, t.checkpoints, t.progress, t.rank, t.outcome, pack(t.replay)));
           const s = t.stats;
-          (await q('INSERT INTO match_results VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, s.grind, s.miss, JSON.stringify(t.splits)));
+          (await q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost));
           for (const e of t.events) (await q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]));
         }
         const rating = async u => (await q('SELECT rating FROM user_statistics WHERE user_id = ?').get(u)).rating;

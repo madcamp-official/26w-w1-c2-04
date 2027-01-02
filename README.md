@@ -1,10 +1,12 @@
 # Who's Driving?
 
-세 사람이 기어(시야), 핸들, 페달을 나눠 맡아 차 한 대를 모는 온라인 협동 레이싱 게임입니다.
+세 사람이 네비게이터(시야, 부스터), 핸들(드리프트), 페달을 나눠 맡아 차 한 대를 모는 온라인 협동 레이싱 게임입니다.
 
 ## 실행
 
-Node 24 이상이 필요합니다 (내장 SQLite를 씁니다).
+Node 24 이상이 필요합니다. 운영 DB는 PostgreSQL이고, 로컬에서는 내장 SQLite로도 실행할 수 있습니다.
+
+`.env.example`을 `.env`로 복사해 `DATABASE_URL`을 채우세요. SQLite로 실행하려면 `.env`에 `DB_FILE=data/game.db` 한 줄만 적습니다. 둘 다 없으면 서버가 시작되지 않습니다.
 
 ```
 npm install
@@ -13,7 +15,7 @@ npm start
 
 - 이 PC: http://localhost:3000
 - 다른 기기: 실행할 때 나오는 "같은 네트워크" 주소, 또는 대기실의 초대 링크
-- 포트 변경: 환경 변수 `PORT`, DB 위치 변경: `DB_FILE` (기본 `data/game.db`)
+- 포트 변경: 환경 변수 `PORT`. DB 설정과 이관 방법: [MIGRATION.md](MIGRATION.md)
 - 학교 와이파이처럼 기기끼리 막힌 망에서는 한 PC의 모바일 핫스팟을 켜고 `http://192.168.137.1:3000`으로 접속하세요.
 - 인터넷에 공개하려면 HTTPS를 처리하는 리버스 프록시 뒤에 두세요. `x-forwarded-proto: https`가 오면 세션 쿠키에 Secure가 붙습니다.
 
@@ -21,11 +23,13 @@ npm start
 
 | 역할 | 보이는 것 | 조작 |
 |---|---|---|
-| 기어 | 도로, 미니맵, 속도, 기어, 미션 | Q/E 기어, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
-| 핸들 | 핸들 각도, 좌우 이탈 경고, 암호 앞 두 자리 | A/D, 드래그 |
-| 페달 | 속도계, 회전수, 기어, 암호 뒤 두 자리 | W/S, 터치 |
+| 네비게이터 | 도로, 미니맵, 속도, 부스터, 미션 | E 부스터, R 복귀, C 시점, 미션은 스페이스, 방향키, 숫자 |
+| 핸들 | 핸들 각도, 좌우 이탈 경고, 암호 앞 두 자리 | A/D, 드래그, 스페이스 드리프트 (혼자 연습할 때는 Shift) |
+| 페달 | 속도계, 회전수, 기어, 암호 뒤 두 자리 | W/S, 터치. 변속은 자동, 멈춘 뒤 S를 계속 누르면 후진 |
 
 숫자 키는 빠른 외침, M은 소리입니다.
+
+드리프트로 게이지를 채우면 부스터가 생기고(최대 2개), 네비게이터가 써서 2.2초 동안 가속합니다. 계산은 모두 서버가 합니다.
 
 ## 기준
 
@@ -41,7 +45,7 @@ npm start
 ```
 shared/   track.js 맵 로더, sim.js 차량 물리, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
-          db.js SQLite, auth.js 계정, api.js HTTP API
+          db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 3D
 test/     자동 테스트
 ```
@@ -54,7 +58,7 @@ test/     자동 테스트
 
 서버만 바꿉니다. 메인 메뉴와 매칭 대기는 방이 없는 상태입니다.
 
-### DB (data/game.db)
+### DB
 
 `users`, `sessions`, `friends`, `rooms`, `room_members`, `matches`, `match_teams`(주행 경로 포함), `match_players`(입력 기록 포함), `match_results`, `match_events`, `map_records`, `user_statistics`
 
@@ -87,7 +91,7 @@ test/     자동 테스트
 | role, team, swap, ready | `role` / `team` / `to` / `v` |
 | config, start | 방장 전용 |
 | loaded | `version` (맵 버전이 다르면 거절) |
-| steer, pedal, gear, act, reset | 주행 입력. 자기 역할만 |
+| steer, drift, pedal, boost, act, reset | 주행 입력. 자기 역할만 |
 | call, cover, again, ping | 외침, 빈 역할 이어받기, 다시 하기, 지연 측정 |
 
 보내는 메시지: `hello, room, left, queue, load, start, resume, s`(초당 30회, 역할별로 다른 내용)`, call, result, error, replaced, stale, pong`
@@ -100,8 +104,16 @@ npm run test:online   # 네 맵을 WebSocket 조작만으로 완주 (약 4분)
 npm run test:load 30  # 3대3 방 30개, 180명 접속
 ```
 
+## 그래픽
+
+- `public/render/look.js`: 맵별 햇빛, 안개, 재질, 가로수. 그림에만 쓰는 값이라 바꿔도 기록과 리플레이는 그대로입니다.
+- `materials.js` 텍스처와 하늘, `vehicles.js` 차량, `vegetation.js` 나무, `buildings.js` KAIST 건물, `world.js` 지형과 길.
+- 설정에서 높음, 중간, 낮음을 고를 수 있습니다. 해상도, 그림자, 나무 거리, 입자 수만 달라지고 물리와 통신은 같습니다.
+- 텍스처와 모델은 그 맵을 열 때만 받습니다.
+
 ## 출처
 
 - KAIST 맵의 도로와 건물: © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). 게임용으로 지름길, 장애물, 높낮이를 바꿨습니다.
 - 글꼴: Barlow Condensed, Pretendard, Saira Semi Condensed (SIL OFL 1.1, `public/fonts`)
 - three.js, ws (MIT)
+- 텍스처, 모델, KAIST 사진: [ASSETS_LICENSES.md](ASSETS_LICENSES.md)

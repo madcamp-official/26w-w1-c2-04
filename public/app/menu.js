@@ -56,17 +56,18 @@ export const screens = {
   howto() {
     return el('main', { className: 'page' }, head('게임 방법', chip()),
       el('div', { className: 'rolecards' }, Object.entries(ROLES).map(([k, r]) => el('article', { className: `rolecard ${k}` }, el('h2', { textContent: r.full }), el('p', { textContent: r.desc }), el('p', { className: 'keys', textContent: r.keys })))),
-      el('section', { className: 'prose' }, el('h2', { textContent: '미션' }), el('p', { textContent: '기어: 미션 조작 · 핸들: 암호 앞 2자리 · 페달: 암호 뒤 2자리' }),
-        el('h2', { textContent: '변속' }), el('p', { textContent: '악셀 해제 → 변속 · 숫자 키: 팀원 호출' }),
+      el('section', { className: 'prose' }, el('h2', { textContent: '미션' }), el('p', { textContent: '네비게이터: 미션 조작 · 핸들: 암호 앞 2자리 · 페달: 암호 뒤 2자리' }),
+        el('h2', { textContent: '드리프트와 부스터' }), el('p', { textContent: '핸들이 드리프트(스페이스)로 게이지를 채우면 부스터가 생겨요. 최대 2개까지 모으고, 네비게이터가 E로 써요 · 변속은 자동 · 숫자 키: 팀원 호출' }),
         el('h2', { textContent: '체크포인트' }), el('p', { textContent: '순서대로 통과 · 복귀 시 3초 정지' }),
         el('h2', { textContent: '3대3' }), el('p', { textContent: '선착순 승리 · 상대 완주 유예 30초 · 시간 초과 시 체크포인트 → 진행 거리 순' }),
         el('h2', { textContent: '공식 기록' }), el('p', { textContent: '3인 · 1인 1역할 · 연습 및 중단 경기 제외' }),
-        el('p', { className: 'note', textContent: `KAIST 맵 ${MAPS[0].attribution}` })));
+        el('p', { className: 'note', textContent: `KAIST 맵 ${MAPS[0].attribution} · 캠퍼스 사진 © AhmedAlElq, AhmadElq / Wikimedia Commons (CC BY-SA 4.0), 가공해 사용` })));
   },
   settings() {
     return el('main', { className: 'page' }, head('설정', chip()),
       el('section', {}, el('h2', { textContent: '소리 크기' }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: settings.volume, 'aria-label': '소리 크기', oninput: e => { settings.volume = +e.target.value; initAudio(); setVolume(settings.volume); saveSettings(); } })),
-      el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
+      el('section', {}, el('h2', { textContent: '그래픽' }), radios('quality', [['high', '높음'], ['medium', '중간'], ['low', '낮음']], settings.quality, v => { settings.quality = v; saveSettings(); })),
+      el('section', {}, el('h2', { textContent: '주행 카메라 효과' }), radios('camera', [['on', '켜기'], ['off', '끄기']], settings.camera ? 'on' : 'off', v => { settings.camera = v === 'on'; saveSettings(); }), el('p', { className: 'note', textContent: '출발 전 연출, 가속할 때 시야각 변화, 충돌 흔들림이에요. 기기에서 애니메이션을 꺼 두었다면 처음에는 꺼져 있어요.' })),
       el('section', {}, el('h2', { textContent: '시네마틱 배경 모션' }), radios('menu3d', [['on', '켜기'], ['off', '끄기']], settings.menu3d ? 'on' : 'off', v => { settings.menu3d = v === 'on'; saveSettings(); })));
   },
   account() {

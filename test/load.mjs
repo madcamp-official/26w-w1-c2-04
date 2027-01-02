@@ -11,7 +11,7 @@ if (process.send) {
     cs[0].send({ t: 'create', mode: 'versus', mapId: ids[k % 4] }); await until(() => cs[0].room, '방', 15000); for (const c of cs.slice(1)) { c.send({ t: 'join', code: cs[0].room.code }); await until(() => c.room, '입장', 15000); }
     for (const t of [0, 1]) cs.filter(c => c.me().team === t).forEach((c, i) => { c.role = ['nav', 'steer', 'pedal'][i]; c.send({ t: 'role', role: c.role }); }); await until(() => cs[0].room.state === 'READY', '역할', 15000);
     cs.forEach(c => c.send({ t: 'ready', v: true })); await until(() => cs[0].room.canStart, '준비', 15000); cs[0].send({ t: 'start' }); await until(() => cs[0].room.state === 'PLAYING', '출발', 20000);
-    cs.forEach(c => { let n = 0; setInterval(() => { n++; c.log.length = 0; if (c.role === 'steer') c.send({ t: 'steer', v: +Math.sin(n / 20).toFixed(3) }); if (c.role === 'pedal' && n === 1) c.send({ t: 'pedal', thr: 1, brk: 0 }); if (c.role === 'nav' && n === 9) c.send({ t: 'gear', d: 1 }); if (n % 30 === 0) c.send({ t: 'ping', c: 0 }); }, 33); });
+    cs.forEach(c => { let n = 0; setInterval(() => { n++; c.log.length = 0; if (c.role === 'steer') c.send({ t: 'steer', v: +Math.sin(n / 20).toFixed(3) }); if (c.role === 'pedal' && n === 1) c.send({ t: 'pedal', thr: 1, brk: 0 }); if (c.role === 'nav' && n === 9) c.send({ t: 'boost' }); if (n % 30 === 0) c.send({ t: 'ping', c: 0 }); }, 33); });
   }));
   process.send('ready');
 } else {

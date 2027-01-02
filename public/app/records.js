@@ -34,7 +34,7 @@ export function result() {
       best && el('p', { textContent: best }), !r.aborted && !r.official && el('p', { textContent: '연습이라 공식 기록에는 들어가지 않아요.' }), r.aborted && el('p', { textContent: '기록과 점수에 들어가지 않아요.' }), mineT.covered && el('p', { textContent: '한 사람이 두 역할을 이어받아서 맵 기록에는 올라가지 않아요.' }),
       r.official && g && el('p', { className: 'gain' }, el('b', { className: 'num', textContent: `+${g.points}` }), ' 점', r.ranked && [', 순위 점수 ', el('b', { className: 'num', textContent: signed(g.ratingDelta) })])),
     el('div', { className: `teams n${r.teams.length}` }, r.teams.map(team)),
-    el('footer', { className: 'bar' }, S.room && el('button', { className: 'primary', id: 'again', textContent: '같은 팀으로 다시', onclick: again(true) }), S.room && el('button', { id: 'newmap', textContent: host ? '다른 맵 고르기' : '대기실로', onclick: again(false) }),
+    el('footer', { className: 'bar' }, S.room && el('button', { className: 'primary', id: 'again', textContent: r.gameMode === 'SOLO' ? '다시 달리기' : '같은 팀으로 다시', onclick: again(true) }), S.room && r.gameMode !== 'SOLO' && el('button', { id: 'newmap', textContent: host ? '다른 맵 고르기' : '대기실로', onclick: again(false) }),
       !r.aborted && el('button', { id: 'watch', textContent: '리플레이 보기', onclick: () => watch(r.matchId, mineT.team, r.teams.length, 'result') }), el('button', { className: 'ghost', textContent: '메인 화면으로', onclick: () => { S.resultOpen = false; S.room ? send({ t: 'leave' }) : nav.go('home'); } })));
 }
 
@@ -67,7 +67,7 @@ export const pages = {
         el('h2', { textContent: '맡은 역할' }), el('div', { className: 'bars' }, roles.map(r => el('div', {}, el('span', { textContent: ROLES[r].name }), el('i', { className: r, style: `width:${t[r] / top * 60}%` }), el('b', { className: 'num', textContent: `${t[r]}회` })))),
         el('h2', { textContent: '맵별 기록' }), table([['맵', m => mapName(m.mapId)], ['경기', m => m.plays, 'num'], ['완주', m => m.finishes, 'num'], ['최고', m => (m.best ? fmt2(m.best) : '없음'), 'num'], ['평균', m => (m.average ? fmt2(m.average) : '없음'), 'num']], maps, '')];
     };
-    return el('main', { className: 'page' }, head('대전 기록', chip()), tabs([['list', '최근 경기'], ['stats', '통계']], tab, k => nav.go('history', k, G)), tab === 'stats' && modePicker(G, v => nav.go('history', 'stats', v)), load(tab === 'stats' ? stats : list));
+    return el('main', { className: 'page' }, head('대전 기록', chip()), tabs([['list', '최근 경기'], ['stats', '통계']], tab, k => nav.go('history', k, G)), tab === 'stats' && modePicker(G, v => nav.go('history', 'stats', v), 'gamemode', true), load(tab === 'stats' ? stats : list));
   },
   ranking(tab = 'time', mapId = 'kaist', G = pick.mode) {
     const maps = el('div', { className: 'seg', role: 'radiogroup', 'aria-label': '맵' }, MAPS.map(m => el('label', {}, el('input', { type: 'radio', name: 'rmap', checked: m.mapId === mapId, onchange: () => nav.go('ranking', tab, m.mapId, G) }), el('span', { textContent: m.name }))));
@@ -77,7 +77,7 @@ export const pages = {
       rating: () => [load(async () => table([place, name, ['순위 점수', d => d.rating, 'num'], ['전적', d => `${d.wins}승 ${d.losses}패`, 'num']], (await api(`/api/ranking?kind=rating&gameMode=${G}`)).rows, '등록된 기록 없음'))],
       points: () => [load(async () => table([place, name, ['점수', d => d.points, 'num'], ['경기', d => d.matches, 'num'], ['완주', d => d.finishes, 'num']], (await api(`/api/ranking?kind=points&gameMode=${G}`)).rows, '등록된 기록 없음'))],
       friends: () => (S.user.guest ? [el('p', { className: 'empty', textContent: '로그인 필요' }), el('button', { className: 'primary', textContent: '계정 만들기', onclick: () => nav.go('account') })] : [friends(mapId), maps, load(time('friends'))]) }[tab]();
-    return el('main', { className: 'page' }, head('랭킹', chip()), tabs([['time', '맵 기록'], ['rating', '팀 대전'], ['points', '누적 점수'], ['friends', '친구']], tab, k => nav.go('ranking', k, mapId, G)), modePicker(G, v => nav.go('ranking', tab, mapId, v)), body);
+    return el('main', { className: 'page' }, head('랭킹', chip()), tabs([['time', '맵 기록'], ...(G === 'SOLO' ? [] : [['rating', '팀 대전']]), ['points', '누적 점수'], ['friends', '친구']], tab, k => nav.go('ranking', k, mapId, G)), modePicker(G, v => nav.go('ranking', v === 'SOLO' && tab === 'rating' ? 'time' : tab, mapId, v), 'gamemode', true), body);
   },
 };
 function friends(mapId) {

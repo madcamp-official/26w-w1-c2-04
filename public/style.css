@@ -214,4 +214,4 @@ kbd{font:700 .8em/1 var(--num);border:1.5px solid currentColor;border-radius:4px
   #dash{inset:var(--hud) 0 2.8rem}#dash .panel{padding:.4rem 1rem;gap:.3rem}#steerPanel .keys{display:none}#angNum{font-size:1.5rem}#calls{bottom:.4rem;flex-wrap:nowrap}#calls button{font-size:.72rem;padding:.4em .6em;white-space:nowrap}.nav #calls{bottom:3.1rem;max-width:calc(100vw - 20rem);flex-wrap:wrap}
   #pedalPanel .dialbox{display:none}.nav #dash{inset:auto auto 3.2rem .6rem}.nav #dash .panel{width:12.5rem;padding:.35rem .6rem;gap:.2rem}.nav .wheelbox{width:4rem}.nav #rpmNote{display:none}.nav .pedals button{height:2rem}#navkeys{font-size:.72rem}#heard b{font-size:1.1rem}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){:not(#game,#game *){transition:none!important;animation:none!important}}

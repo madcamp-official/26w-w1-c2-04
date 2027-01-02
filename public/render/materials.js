@@ -14,6 +14,8 @@ export const QUALITY = {
   high: { ratio: 1.5, aa: true, shadow: 2048, aniso: 8, density: 1, near: 125, grass: 1, particles: 1, clearcoat: true, normals: true, cell: 9 },
 };
 
+/** 여러 조각으로 된 모델. 조각마다 가운데를 맞추지 않고 서로의 자리를 지킨다 */
+const WHOLE = new Set(['goose', 'goat', 'penguin', 'emperor', 'polarbear', 'komodo', 'lizard', 'macaque', 'buck', 'camel', 'vulture', 'parrot', 'seal', 'jaguar', 'bicycle', 'scooter', 'robot', 'snowmobile', 'snowman', 'busstop', 'totem']);
 const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 
 export function softParticle() {
@@ -122,7 +124,7 @@ export function createMaterials(mapId, quality, renderer) {
         const out = []; g.scene.updateMatrixWorld(true);
         g.scene.traverse(o => {
           if (!o.isMesh) return;
-          const geo = plain(o.geometry).applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.computeBoundingBox(); geo.computeBoundingSphere();
+          const geo = plain(o.geometry).applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); const b = geo.boundingBox; if (!WHOLE.has(name)) geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.computeBoundingBox(); geo.computeBoundingSphere();
           const m = keep(name === 'parked' ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.4 }) : o.material); m.metalnessMap = null; if (!m.roughnessMap && name !== 'parked') m.roughness = 0.9; if (m.map) { m.map.anisotropy = aniso; textures.set(`${name}${out.length}`, m.map); } if (!Q.normals) m.normalMap = null;
           if (m.alphaTest || m.transparent) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
           out.push({ geo, mat: m, node: o.parent?.name ?? '' });
@@ -146,13 +148,21 @@ function plain(src) {
   return g;
 }
 
+async function dome(scene, renderer, mapId, L, made) {
+  const t = await new THREE.TextureLoader().loadAsync(`${ROOT}assets/sky/${mapId}-wide.webp`); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping;
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: false, uniforms: { map: { value: t }, k: { value: L.skyPower ?? 1 }, band: { value: L.skyBand }, spin: { value: L.skyTurn ?? 0 } },
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform float k, band, spin; varying vec3 d; void main(){ vec3 q = normalize(d); vec2 uv = vec2((atan(q.z, q.x) + spin) * 0.15915494 + 0.5, 1.0 - (0.5 - asin(clamp(q.y, -1.0, 1.0)) * 0.31830989) / band); gl_FragColor = vec4(texture2D(map, vec2(uv.x, clamp(uv.y, 0.002, 0.998))).rgb * k, 1.0);\n#include <colorspace_fragment>\n}' });
+  const s = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), m); s.frustumCulled = false; s.renderOrder = -10; scene.add(s); made.push(t, m, s.geometry);
+}
 /** 하늘 사진(LDR)은 배경, 작은 HDR은 환경광. 받기 전에는 맵 색으로 만든 그러데이션을 쓴다 */
 export function createSky(scene, renderer, mapId, L, fog) {
   const [c, x] = canvas(2, 128), g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, L.sky); g.addColorStop(0.5, L.horizon); g.addColorStop(1, fog); x.fillStyle = g; x.fillRect(0, 0, 2, 128);
   const first = new THREE.CanvasTexture(c); first.colorSpace = THREE.SRGBColorSpace; scene.background = first;
   const pmrem = new THREE.PMREMGenerator(renderer), made = [first]; let dead = false, env = null;
   const spin = L.skyTurn ?? 0;
-  const bg = new THREE.TextureLoader().loadAsync(`${ROOT}assets/sky/${mapId}.webp`).then(t => {
+  // 아주 큰 하늘 사진(위쪽 띠만 담은 것)은 three의 큐브 변환을 거치면 흐려지므로 구면에 바로 입힌다
+  const wide = L.skyBand && renderer.capabilities.maxTextureSize >= 6144, bg = wide ? dome(scene, renderer, mapId, L, made).catch(() => {}) : new THREE.TextureLoader().loadAsync(`${ROOT}assets/sky/${mapId}.webp`).then(t => {
     if (dead) return t.dispose();
     t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; made.push(t); scene.background = t; scene.backgroundIntensity = L.skyPower ?? 1; scene.backgroundRotation.y = spin;
   }).catch(() => {});

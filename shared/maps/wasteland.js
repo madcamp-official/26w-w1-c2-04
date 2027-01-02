@@ -1,5 +1,5 @@
 export default {
-  mapId: 'wasteland', version: 1, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 30초 ~ 4분', medals: [170, 225, 300],
+  mapId: 'wasteland', version: 2, name: 'WASTELAND', difficulty: '중급', level: 2, estimate: '2분 ~ 3분 30초', medals: [150, 200, 270],
   description: '문명이 끝난 붉은 협곡. 끊긴 폐도로와 모래밭을 지나 바위산 너머 전초기지까지 달립니다.',
   features: ['협곡 점프 지름길', '모래밭 미끄러짐', '폐허 골목'],
   vehicleType: 'buggy', vehicleColor: '#c8551f',
@@ -28,16 +28,17 @@ export default {
   checkpoints: [{ p: 6, name: '붉은 고개' }, { p: 12.5, name: '협곡 입구' }, { p: 19, name: '고철 하치장' }, { p: 25.4, name: '무너진 도시' }, { p: 31.3, name: '모래 바다' }, { p: 36.5, name: '마지막 전초' }],
   blockers: [
     { type: 'horn', p: 4.6, skin: 'lizards', title: '사막 도마뱀 떼가 길에 누웠다' },
+    { type: 'tune', p: 8.06, skin: 'jammer', title: '교란 전파 탑이 길을 잠갔다' },
     { type: 'arrows', p: 10.8, skin: 'scrap', title: '고철 더미가 무너졌다' },
     { type: 'memory', p: 20.6, skin: 'laser', title: '버려진 경비 레이저가 살아 있다' },
-    { type: 'timing', p: 31.9, skin: 'gate', title: '약탈자 검문소 차단기' },
-    { type: 'code', p: 35.6, skin: 'door', title: '전초기지 철문이 잠겨 있다' },
+    { type: 'wires', p: 31.9, skin: 'bomb', title: '약탈자가 폭발물을 깔아 두었다' },
+    { type: 'code', p: 35.6, skin: 'bunker', title: '전초기지 철문이 잠겨 있다' },
   ],
   obstacles: [
-    ['wreck', 1.6, 3], ['barrel', 2.5, -2], ['barrel', 2.55, -3.6], ['rock', 3.5, 3], ['barricade', 6.6, -3.2], ['wreck', 7.4, 3], ['barrel', 9.6, 0],
-    ['rock', 11.7, -3], ['wreck', 14.4, 3], ['barrel', 15.6, -2.6], ['rock', 16.6, 2.6], ['barricade', 18.4, 3.3], ['barrel', 21.8, -2], ['wreck', 23.5, 3.2],
-    ['rock', 26.6, -3.2], ['barrel', 28.4, 1.5], ['rock', 29.6, 3], ['barricade', 32.8, -3.4], ['rock', 34.3, 2.8], ['barrel', 36.8, -2],
-    ['barrel', 2.7, 2, 'canyon'], ['barrel', 2.3, -1.9, 'ruins'], ['barrel', 3.4, 1.9, 'ruins'],
+    ['wreck', 1.6, 3], ['barrel', 2.5, -2], ['barrel', 2.55, -3.6], ['rock', 3.5, 3], ['tyres', 6.6, -3.2], ['wreck', 7.4, 3], ['mine', 9.6, 0],
+    ['rock', 11.7, -3], ['wreck', 14.4, 3], ['tyres', 15.6, -2.6], ['rock', 16.6, 2.6], ['mine', 18.4, 3.3], ['tyres', 21.8, -2], ['wreck', 23.5, 3.2],
+    ['rock', 26.6, -3.2], ['mine', 28.4, 1.5], ['rock', 29.6, 3], ['tyres', 32.8, -3.4], ['rock', 34.3, 2.8], ['barrel', 36.8, -2],
+    ['barrel', 2.7, 2, 'canyon'], ['barrel', 2.3, -1.9, 'ruins'], ['mine', 3.4, 1.9, 'ruins'],
   ],
   decorativeObjects: {
     scatter: [

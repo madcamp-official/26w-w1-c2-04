@@ -6,6 +6,10 @@ export function solveOne(g) {
   if (!m || m.lock > 0) return;
   if (m.type === 'timing') g.missionInput(m.zone);
   else if (m.type === 'horn') g.missionInput(1);
+  else if (m.type === 'quiz') g.missionInput(m.answer);
+  else if (m.type === 'whack') g.missionInput(m.cell);
+  else if (m.type === 'tune') g.missionInput(Math.abs(m.target - m.pos) <= 0.03 ? 'U' : m.target < m.pos ? 'L' : 'R');
+  else if (m.type === 'balance') { const a = m.x + m.vx * 0.5; if (Math.abs(a) > 0.1) g.missionInput(a > 0 ? 'L' : 'R'); }
   else if (m.show == null) g.missionInput(m.seq[m.n]);
 }
 /** use: 들어갈 지름길 id 목록 */
@@ -42,7 +46,7 @@ export function race(g, opt = {}) {
   const DT = 1 / 60; let t = 0;
   while (g.phase !== 'finished' && g.time < (opt.limit ?? 700)) {
     drive(g, opt);
-    if ((t += DT) > (g.mission?.type === 'horn' ? 0.16 : opt.interval ?? 0.6)) { t = 0; solveOne(g); }
+    if ((t += DT) > (['horn', 'tune', 'balance'].includes(g.mission?.type) ? 0.16 : opt.interval ?? 0.6)) { t = 0; solveOne(g); }
     g.step(DT); opt.each?.(g);
     g.events.length = 0;
   }

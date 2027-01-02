@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { gzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { ALL_ROLES } from '../shared/modes.js';
-export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql'];
+export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql', '003-solo.sql'];
 types.setTypeParser(20, v => { const n=Number(v); if (!Number.isSafeInteger(n)) throw new Error('Integer exceeds JSON safe range'); return n; });
 const zip = promisify(gzip);
 const pack = async v => zip(JSON.stringify(v));

@@ -1,17 +1,18 @@
 // 화면 전환과 서버 메시지 연결
-import { S, $, el, toast, txt, settings } from './app/ui.js';
+import { S, $, el, toast, txt } from './app/ui.js';
 import { net, connect, send } from './app/net.js';
 import { nav, screens } from './app/menu.js';
 import { lobby, loading } from './app/lobby.js';
 import { result, pages } from './app/records.js';
 import * as race from './app/race.js';
 import { siteHeader, siteFooter } from './app/home.js';
-import { initAudio, setVolume } from './audio.js';
+import { initAudio } from './audio.js';
+import { applySound } from './app/mixer.js';
 import { onRtc, onVoice, syncVoice } from './app/voice.js';
 
 const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
 let shownKey = '', args = [];
-setVolume(settings.volume);
+applySound();
 addEventListener('pointerdown', initAudio); addEventListener('keydown', initAudio, { once: true });
 
 // ---------- 메인 화면 배경 ----------
@@ -23,7 +24,7 @@ function background(on) {
 function show(name, node, key = null) {
   const focus = document.activeElement?.id, same = document.body.dataset.screen === name, y = $('page').scrollTop;
   document.body.dataset.screen = name;
-  if (node) $('page').replaceChildren(['home', 'loading'].includes(name) ? node : el('div', { className: 'app-shell' }, siteHeader(name), node, siteFooter()));
+  if (node) $('page').replaceChildren(['home', 'loading', 'welcome'].includes(name) ? node : el('div', { className: 'app-shell' }, siteHeader(name), node, siteFooter()));
   else $('page').replaceChildren();
   if (same) { $('page').scrollTop = y; if (focus) $(focus)?.focus(); } else $('page').scrollTop = 0;
   shownKey = key ?? ''; background(name === 'home');
@@ -65,7 +66,8 @@ const on = net.on = {
   hello(d) {
     S.user = { ...S.user, ...d.user }; S.ice = d.ice; $('lost').hidden = true;
     if (!d.inRoom && S.room) { S.room = null; race.stop(); S.screen = 'home'; url(); toast('방이 닫혀서 메인 화면으로 왔어요.'); }
-    S.queue = null; const code = S.pendingJoin; S.pendingJoin = null;
+    S.queue = null; if (S.user.guest && !localStorage.getItem('named') && !d.inRoom) { url(); S.screen = 'welcome'; return route(true); }
+    const code = S.pendingJoin; S.pendingJoin = null;
     if (code && !d.inRoom) { url(); send({ t: 'join', code: code.slice(0, 4) }); }
     if (!d.inRoom) route(true);
   },

@@ -28,6 +28,11 @@ export const OBSTACLES = {
   barricade: { w: 1.7, l: 0.5, keep: 0.4, fx: 'crash' },
   log: { w: 2.4, l: 0.5, keep: 0.3, fx: 'crash' },
   oil: { w: 1.8, l: 1.8, keep: 1, fx: 'oil' },
+  // 맵마다 다른 것들
+  scooter: { w: 0.5, l: 0.7, keep: 0.75, fx: 'cone' }, bike: { w: 0.5, l: 0.9, keep: 0.7, fx: 'cone' },
+  tyres: { w: 1, l: 1, keep: 0.6, fx: 'cone' }, mine: { w: 0.7, l: 0.7, keep: 0.4, fx: 'blast' },
+  iceblock: { w: 1.1, l: 1.1, keep: 0.35, fx: 'crash' }, snowman: { w: 0.7, l: 0.7, keep: 0.65, fx: 'cone' }, blackice: { w: 2, l: 2.6, keep: 1, fx: 'oil' },
+  stump: { w: 0.9, l: 0.9, keep: 0.3, fx: 'crash' }, totem: { w: 0.7, l: 0.7, keep: 0.45, fx: 'crash' }, mudpit: { w: 2, l: 2.2, keep: 0.85, fx: 'oil' },
 };
 export const PHYSICS = {
   grip: 14, offroadGrip: 8, offroadDrag: 0.3, accel: 1, brake: 13, topSpeed: 1,
@@ -38,7 +43,7 @@ export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const lerp = (a, b, f) => a + (b - a) * f;
 
 // 주행 규칙이 바뀌면 올린다. 예전 규칙으로 세운 기록과 섞이지 않게 버전에 함께 들어간다
-const RULES = 2;
+const RULES = 3;
 export function mapVersion(data) {
   let h = 2166136261;
   for (const c of JSON.stringify(data)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -116,6 +121,7 @@ function buildPath(def, index, terrain) {
   for (const r of def.ramps ?? []) {
     const e = Math.round(path.sOf(r.at) / ds), n = Math.round((r.len ?? 16) / ds);
     for (let i = 0; i <= n; i++) if (samples[e - n + i]) samples[e - n + i].y += r.h * (i / n) ** 1.3;
+    for (let i = -1; i <= 3; i++) if (samples[e + i]) samples[e + i].lip = true; // 차가 뜰 수 있는 곳
     if (!r.gap) { if (samples[e + 1]) samples[e + 1].y += r.h * 0.35; }
     else for (let i = 1; i <= Math.round(r.gap / ds); i++) samples[e + i].gap = true;
   }
@@ -138,7 +144,7 @@ export function loadMap(data) {
     if (P.closed) { u = ((u % n) + n) % n; i = Math.floor(u) % n; f = u - Math.floor(u); } else { i = Math.max(0, Math.min(n - 2, Math.floor(u))); f = u - i; }
     const a = P.samples[i], b = P.samples[(i + 1) % n], g = Math.max(0, Math.min(1, f)), h = a.h + wrap(b.h - a.h) * g;
     const q = g < 0.5 ? a : b;
-    return { x: lerp(a.x, b.x, f) - Math.cos(h) * d, z: lerp(a.z, b.z, f) + Math.sin(h) * d, y: lerp(a.y, b.y, g), h, k: lerp(a.k, b.k, g), grade: lerp(a.grade, b.grade, g), surface: q.surface, struct: q.struct, gap: !!(a.gap || b.gap) };
+    return { x: lerp(a.x, b.x, f) - Math.cos(h) * d, z: lerp(a.z, b.z, f) + Math.sin(h) * d, y: lerp(a.y, b.y, g), h, k: lerp(a.k, b.k, g), grade: lerp(a.grade, b.grade, g), surface: q.surface, struct: q.struct, gap: !!(a.gap || b.gap), lip: !!(a.lip || b.lip) };
   };
   /** 좌표를 경로에 투영한다. hint 근처만 탐색해 겹치거나 가까운 다른 구간으로 튀지 않는다. */
   const project = (pi, x, z, hint, win = 15) => {

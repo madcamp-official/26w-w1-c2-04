@@ -14,6 +14,6 @@ export function poseCar(car, s, dt) {
   car.body.position.y = Math.sin(car.t * 1.7) * 0.008 * road;
   car.wheels.forEach(({ w, spin, r }, i) => { if (i < 2) w.rotation.y = -((s.steer ?? 0) - (s.drift ?? 0) * 0.95) * 0.45; /* 드리프트 중에는 앞바퀴가 미는 쪽을 향한다 */ spin.rotation.x += s.v * dt / r; });
   car.skin.emissiveIntensity += (((s.brk ?? 0) > 0.1 ? 2.6 : 0.55) - car.skin.emissiveIntensity) * Math.min(1, dt * 18);
-  car.update?.();
+  car.wear?.((s.dmg ?? 0) / 100, dt); car.update?.();
   if (car.flames) { const on = s.boost > 0; car.flames.visible = on; if (on) car.flames.scale.set(1, 1, 0.75 + Math.random() * 0.5); }
 }

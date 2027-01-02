@@ -2,6 +2,7 @@ import { persistence } from './persistence.js';
 // 방과 경기 진행 상태. 상태는 서버만 바꾸며, 허용된 전환만 통과한다.
 import { MAPS, getTrack } from '../shared/maps/index.js';
 import { drawMissions } from '../shared/missions.js';
+import { drawEvents } from '../shared/events.js';
 import { Match } from './match.js';
 import { MATCH_TYPES, modeOf, playable, sizeOf } from '../shared/modes.js';
 import { UserError } from './auth.js';
@@ -172,7 +173,7 @@ export class RoomManager {
   load(room) {
     if (room.mapId === 'random') { room.picked = 'random'; room.mapId = mapIds[Math.floor(this.rng() * mapIds.length)]; }
     // 이번 판의 배치를 정한다. 시드와 정답은 서버 밖으로 나가지 않는다
-    room.seed = Math.floor(this.rng() * 2 ** 32); room.missions = drawMissions(room.mapId, room.seed, { code: room.gameMode !== 'SOLO' });
+    room.seed = Math.floor(this.rng() * 2 ** 32); room.missions = drawMissions(room.mapId, room.seed, { code: room.gameMode !== 'SOLO' }); room.hazards = drawEvents(getTrack(room.mapId), room.seed);
     room.track = getTrack(room.mapId); this.go(room, 'LOADING'); room.timer = T.load; room.notice = null;
     for (const m of room.members.values()) m.loaded = false;
     this.broadcast(room);
@@ -185,8 +186,8 @@ export class RoomManager {
     try {
     const teams = Array.from({ length: teamsOf(room) }, (_, t) => [...room.members.values()].filter(m => m.team === t));
     const limit = room.mode === 'versus' ? room.timeLimit : T.coopLimit;
-    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit, plan: { seed: room.seed, missions: room.missions } });
-    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams, missions: room.missions, seed: room.seed }); room.saved = false; room.finishing = false;
+    const id = await this.persistence.run('startMatch', { roomId: room.id, mode: room.mode, gameMode: room.gameMode, origin: room.origin, mapId: room.mapId, mapVersion: room.track.version, timeLimit: limit, plan: { seed: room.seed, missions: room.missions, hazards: room.hazards } });
+    room.match = new Match({ id, mode: room.mode, gameMode: room.gameMode, track: room.track, timeLimit: limit, teams, missions: room.missions, hazards: room.hazards, seed: room.seed }); room.saved = false; room.finishing = false;
     for (const m of room.members.values()) if (!m.online) room.match.setOnline(m.userId, false);
     if (!this.rooms.has(room.code) || room.state !== 'LOADING' || ![...room.members.values()].every(m=>m.online && m.loaded)) { this.persistence.write('abortMatch', id); return; }
     room.ghosts = new Map();

@@ -4,6 +4,7 @@ import { hills, SURFACES } from '/shared/track.js';
 import { Geo, Surf, LOWPOLY, hash, rng, instances, label } from './kit.js';
 import { PROPS, OBSTACLE_PROPS, PROP_LOOK, prefab } from './props.js';
 import { blockersOf } from '/shared/missions.js';
+import { createEvents } from './events.js';
 import { BLOCKERS } from './blockers.js';
 import { canopy, desert, wildlife } from './wildlife.js';
 import { LOOK, SURFACE_LOOK } from './look.js';
@@ -385,7 +386,8 @@ export function buildWorld(track, mats, { gates: barred = false, missions = null
   // ---- 거리별 표시: 가까운 나무 ↔ 먼 나무 ----
   let ranged = null, tick = 0;
   const lod = cam => { if (tick++ % 8) return; if (!ranged || ranged.n !== root.children.length) { ranged = []; root.traverse(o => { if (o.userData.range) ranged.push(o); }); ranged.n = root.children.length; } for (const o of ranged) { const d = Math.hypot(o.userData.at.x - cam.x, o.userData.at.z - cam.z), [a, b] = o.userData.range; o.visible = a ? d >= a : d < b + (b > 200 ? 0 : 0); } };
-  return { root, blockers, obstacles, gates, cps, anim, gridY, lod, relod() { tick = 0; }, surfaces: SURFACES };
+  const events = createEvents({ root, track, mats, gridY });
+  return { root, events, blockers, obstacles, gates, cps, anim, gridY, lod, relod() { tick = 0; }, surfaces: SURFACES };
 }
 
 /** 깎인 지층 기둥. 층마다 단이 지고 잡음으로 울퉁불퉁하다 */

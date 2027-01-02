@@ -1,5 +1,6 @@
 // 테스트용 자동 운전. 실제 게임과 똑같이 input / boost / missionInput 만 쓴다.
 import { SURFACES, wrap } from '../shared/track.js';
+import { laneAt } from '../shared/events.js';
 
 export function solveOne(g) {
   const m = g.mission;
@@ -13,7 +14,7 @@ export function solveOne(g) {
   else if (m.show == null) g.missionInput(m.seq[m.n]);
 }
 /** use: 들어갈 지름길 id 목록 */
-export function drive(g, { top = 20, lat = 6, use = [] } = {}) {
+export function drive(g, { top = 20, lat = 6, use = [], dodge = true, lane = null } = {}) {
   const t = g.track, phy = t.physics;
   const ahead = (q, d = 0) => {
     if (g.path) { const P = t.paths[g.path]; return g.s + q <= P.length ? t.at(g.path, g.s + q, d) : t.at(0, P.to + g.s + q - P.length, d); }
@@ -28,6 +29,10 @@ export function drive(g, { top = 20, lat = 6, use = [] } = {}) {
     od = ds; const room = P.half + 1;
     d = o.d > 0 ? Math.max(-room, Math.min(0, o.d - o.w - 1.7)) : Math.min(room, Math.max(0, o.d + o.w + 1.7));
   }
+  // 맵 이벤트: 안전 차선이 있으면 그리로, 없으면 지나갈 때까지 앞에서 기다린다. 0.5초 뒤에야 알아챈다
+  const h = g.hazard, e = h && g.hazards[h.i], alert = e && dodge && h.t > 0.5 && g.path === 0 && g.s < e.s + e.len + 4;
+  const to = alert && ['fruit', 'rock'].includes(e.type) ? laneAt(P.half, e.lane) : lane;
+  if (to !== null) { d = to; d += (d - g.d) * 0.9 - (g.lat - g.v * Math.sin(wrap(g.h - g.spot.h))) * 0.5; } // 굽이에서 안쪽으로 쏠리지 않게 차선을 더 바짝 따라가되, 옆으로 흐르는 만큼 미리 푼다
   const p = ahead(7 + av * 0.45, d), err = wrap(g.h - Math.atan2(p.x - g.x, p.z - g.z));
   let want = top;
   for (let q = 0; q < 70; q += 5) {
@@ -35,6 +40,8 @@ export function drive(g, { top = 20, lat = 6, use = [] } = {}) {
     want = Math.min(want, Math.sqrt(lat * s.g / Math.max(1e-4, Math.abs(a.k)) + 2 * 5 * s.g * q));
   }
   if (g.mission && g.path === 0) want = Math.min(want, Math.sqrt(2 * 5 * Math.max(0, t.blockers[g.mission.i].s - 9 - g.prog)));
+  if (alert && e.type === 'rock') want = Math.min(want, 20); // 모래 위에서는 차선을 옮길 만큼만 늦춘다
+  if (alert && g.s < e.s - 2 && h.t < (e.type === 'avalanche' ? 8.4 : e.type === 'robot' ? 13 : 0)) want = Math.min(want, Math.sqrt(2 * 5 * Math.max(0, e.s - 7 - g.s)));
   // 갈림길은 꺾이는 각도만큼 미리 줄인다
   for (const S of t.paths.slice(1)) if (use.includes(S.id)) for (const [f, a, b] of [[S.from - g.s, t.at(0, S.from).h, t.at(S.index, 6).h]]) if (g.path === 0 && f > -25 && f < 50 && Math.abs(wrap(a - b)) > 0.4) want = Math.min(want, Math.sqrt(64 + 8 * Math.max(0, f)));
   // 끊긴 길 앞에서는 속도를 늦추지 않는다

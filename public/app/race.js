@@ -8,6 +8,7 @@ import { ambience, engine, fx, hush, rolling } from '../audio.js';
 import { mixer } from './mixer.js';
 import * as effects from './effects.js';
 import { blockersOf } from '/shared/missions.js';
+import { DAMAGE } from '/shared/events.js';
 import { S, $, el, txt, fmt, fmt2, toast, ask, avatar, mark, ROLES, TEAM, modeOf, getTrack, mapOf, settings } from './ui.js';
 import { send } from './net.js';
 
@@ -47,7 +48,7 @@ export function start(d, resumed = false) {
   info = d; mine = d.roles; replay = null;
   const want = !mine.length ? '' : has('nav') ? 'map' : steers() ? 'cockpit' : 'wheel', now = scene ? 'map' : booth?.kind ?? '';
   if (track?.id !== d.mapId || want !== now || (scene && blocks.map(b => b.type).join() !== blockersOf(track, d.missions).map(b => b.type).join()) || (changed && booth)) prepare(d.mapId, mine, d.team, d.mode, d.gameMode, d.missions);
-  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = true; }
+  if (fresh || resumed) { snaps = []; last = null; offset = null; mKey = ''; $('mission').hidden = $('alarm').hidden = true; }
   if (fresh) { shown = null; curtain(false); blocked = false; if (!resumed) { wheel = 0; scene?.restart(); booth?.restart(); } txt($('big'), ''); }
   if (changed || resumed) releaseAll();
   playing = true; spare = [];
@@ -102,7 +103,7 @@ function event(e) {
   if (e === 'mission') blocked = true; if (e === 'solve') blocked = false;
   if (e === 'go') { txt($('big'), 'GO'); setTimeout(() => txt($('big'), ''), 900); }
   if (e === 'finish') return curtain(true);
-  const k = { crash: 1, wall: 0.5, blast: 1.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
+  const k = { crash: 1, wall: 0.5, blast: 1.3, avalanche: 1.1, rock: 1, robot: 0.5, fruit: 0.3, cone: 0.3, oil: 0.25, land: 0.4 }[e]; if (k) (scene ?? booth)?.bump(k);
   if (e === 'blast') { const s = last; if (s && 'x' in s) scene?.blast(s.x, s.y ?? 0, s.z); }
 }
 /** 완주 시네마틱: 계기판이 걷히고 결승선에서 카메라가 차를 따라간다 */
@@ -135,7 +136,7 @@ function hud(d) {
   txt($('tinfo'), `체크포인트 ${d.cp}/${N}, 진행 ${Math.round(d.ratio * 100)}%${d.rival ? `, 상대 ${d.rival.cp}/${N}` : ''}`);
   if (booth && N > 1 && d.cp >= N - 1 && d.phase === 'race') booth.prepare(); // 완주 장면을 미리 준비한다
   if (d.rank) $('roleTag').dataset.rank = `${d.rank}위`; else delete $('roleTag').dataset.rank;
-  const msg = d.phase === 'finished' ? (d.rival && !d.rival.done && !d.rival.out ? '완주했어요. 상대 팀을 기다려요.' : '') : d.forfeit ? '팀 전원이 나가 기권 처리됐어요.' : d.hold > 0 ? `복귀 중, ${Math.ceil(d.hold)}초` : d.rival?.done ? `상대가 ${fmt2(d.rival.time)}에 완주! ${Math.ceil(d.grace ?? 0)}초 안에 들어오세요` : low && d.phase === 'race' ? `남은 시간 ${Math.ceil(left)}초` : d.wrong ? '반대 방향이에요' : blocked && !has('nav') ? '앞이 막혔어요 · 네비게이터가 미션 중' : '';
+  const msg = d.phase === 'finished' ? (d.rival && !d.rival.done && !d.rival.out ? '완주했어요. 상대 팀을 기다려요.' : '') : d.forfeit ? '팀 전원이 나가 기권 처리됐어요.' : d.hold > 0 ? `${d.fixing ? '응급 수리' : '복귀'} 중, ${Math.ceil(d.hold)}초` : d.rival?.done ? `상대가 ${fmt2(d.rival.time)}에 완주! ${Math.ceil(d.grace ?? 0)}초 안에 들어오세요` : low && d.phase === 'race' ? `남은 시간 ${Math.ceil(left)}초` : d.wrong ? '반대 방향이에요' : blocked && !has('nav') ? '앞이 막혔어요 · 네비게이터가 미션 중' : '';
   $('bar2').hidden = !msg; txt($('bar2'), msg);
   if ('gauge' in d) {
     $('boostBtn').style.setProperty('--g', d.boost > 0 ? d.boost / 2.2 : d.boosts > 1 ? 1 : d.gauge);
@@ -146,7 +147,7 @@ function hud(d) {
   if (has('nav') && 'x' in d) {
     txt($('navkmh'), d.kmh);
     $('edge').classList.toggle('on', !!d.off); txt($('surface'), d.off ? '도로 밖' : SURFACE[d.surface] ?? '');
-    mission(d.m);
+    mission(d.m); alarm(d.hz); health(d.dmg, d.fixing);
     const G = d.gate; $('gateBtn').hidden = !G; if (G) txt($('gateDist'), `${G.dist} m`);
     if (d.gates && !has('drive')) { scale($('dThr'), 'X', d.thr); scale($('dBrk'), 'X', d.brkp); $('dSteer').style.left = `${50 + d.steer * 46}%`; txt($('dState'), d.boost > 0 ? '부스터' : d.drift ? '드리프트' : d.brkp > 0.1 ? '브레이크' : d.thr > 0.1 ? '가속' : '대기'); }
   }
@@ -163,6 +164,29 @@ function secret(e, label, code) {
   if (e.dataset.code === (code ?? '')) return;
   e.dataset.code = code ?? '';
   e.replaceChildren(...(code && has('nav') ? [`${label} `, el('b', { className: 'num', textContent: code })] : code ? [`${label}. 네비게이터에게 불러 주세요`, el('b', { className: 'num', textContent: code }), el('button', { textContent: '화면에 띄워 주기', onclick: () => send({ t: 'call', i: 'code' }) })] : []));
+}
+
+// ---------- 맵 이벤트 경고와 차량 상태 ----------
+const SIGN = { // 삼각 표지 안에 들어가는 그림. 글 대신 모양으로 무엇이 오는지 알린다
+  avalanche: '<path d="M22 66 46 30l10 13 7-9 15 32z"/><circle cx="36" cy="27" r="5"/><circle cx="27" cy="38" r="4"/><circle cx="25" cy="51" r="5"/>',
+  fruit: '<path d="M29 33c4 22 18 33 42 30-3 7-11 10-20 9-16-2-25-18-25-36z"/><circle cx="62" cy="40" r="7"/>',
+  rock: '<path d="M38 24l14-3 9 9-4 13-15 2-8-9z"/><path d="M30 58l10-5 8 5-1 10H29zM56 55l11-2 6 8-4 7H56z"/>',
+  robot: '<rect x="33" y="33" width="34" height="25" rx="6"/><path d="M62 33V21h3v12z"/><circle cx="41" cy="63" r="6"/><circle cx="59" cy="63" r="6"/>',
+};
+let hzKey = '';
+/** 경고: 표지판 그림, 도로 단면에서 비어 있는 쪽, 위험해지기까지 줄어드는 테두리 */
+function alarm(h) {
+  const e = $('alarm'), on = !!h && h.t < 12 && track && last.prog < h.s + h.len; e.hidden = !on; if (!on) { hzKey = ''; return; }
+  if (hzKey !== `${h.i}`) {
+    hzKey = `${h.i}`; const lanes = h.type === 'fruit' || h.type === 'rock'; e.className = h.type;
+    e.setAttribute('aria-label', { avalanche: '눈사태', fruit: '원숭이가 과일을 던져요', rock: '낙석', robot: '배달 로봇 행렬' }[h.type]);
+    e.innerHTML = `<svg viewBox="0 0 100 92" aria-hidden="true"><path class="tri" d="M50 5 96 86H4z"/><g transform="translate(18 27) scale(.64)">${SIGN[h.type]}</g></svg><div class="lanes" aria-hidden="true">${lanes ? [-1, 0, 1].map(k => `<i class="${k === h.lane ? 'safe' : 'bad'}">${k === h.lane ? '▲' : '✕'}</i>`).join('') : `<i class="flow ${h.side < 0 ? 'rev' : ''}">${'›'.repeat(5)}</i>`}</div>`;
+  }
+  e.classList.toggle('now', h.t > 2.5);
+}
+function health(v = 0, fixing = false) {
+  const e = $('health'), k = fixing ? 'fix' : v >= DAMAGE.limp ? 'bad' : v >= 25 ? 'mid' : 'ok'; if (e.dataset.v === `${v}${k}`) return; e.dataset.v = `${v}${k}`; e.className = k;
+  e.style.setProperty('--hp', fixing ? 1 : (100 - v) / 100); e.setAttribute('aria-label', `차량 상태 ${100 - v}%`);
 }
 
 // ---------- 미션 ----------
@@ -335,7 +359,7 @@ export function openReplay(mapId, runs, onclose) {
   const len = (Math.max(...runs.map(r => r.replay.length)) - 1) / 10;
   replay = { runs, t: 0, len, on: true, rate: 1, wait: true }; playing = true; const run_ = replay; ready().then(() => { run_.wait = false; }); // 차와 맵이 다 뜬 뒤에 돌린다
   $('game').className = 'nav replay hasmap'; effects.clear(); $('mic').hidden = true;
-  for (const id of ['mission', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
+  for (const id of ['mission', 'alarm', 'cover', 'bar2']) $(id).hidden = true; $('calls').replaceChildren(); $('heard').replaceChildren(); $('crew').replaceChildren(); txt($('big'), ''); txt($('tinfo'), ''); $('line').replaceChildren(); $('edge').classList.remove('on');
   txt($('attr'), track.data.attribution ? '© OpenStreetMap' : '');
   $('roleTag').replaceChildren(mark(), el('b', { textContent: '리플레이' })); delete $('roleTag').dataset.rank;
   const play = el('button', { textContent: '멈춤', onclick: () => { if (replay.t >= len) replay.t = 0; replay.on = !replay.on; txt(play, replay.on ? '멈춤' : '재생'); } });
@@ -348,12 +372,17 @@ function pose(run, t) {
   const tr = run.replay, i = Math.min(tr.length - 2, Math.floor(t * 10)), f = Math.min(1, t * 10 - i), a = tr[i], b = tr[i + 1], L = k => a[k] + (b[k] - a[k]) * f, dh = wrap(b[2] - a[2]), v = Math.hypot(b[0] - a[0], b[1] - a[1]) * 10, d = Math.max(0.3, v * 0.1);
   return { x: L(0), z: L(1), y: L(3), h: a[2] + dh * f, v: v > 90 ? 0 : v, steer: v > 1 ? Math.max(-1, Math.min(1, -dh * 10 / (v * 0.23))) : 0, brk: 0, grade: v > 1 ? Math.max(-0.3, Math.min(0.3, (b[3] - a[3]) / d)) : 0, air: false };
 }
+/** 남겨 둔 기록으로 그때의 이벤트와 차량 상태를 되살린다 */
+function hazardAt(run, past, t) {
+  const hp = past.findLast(e => /^hp\d/.test(e.type)), k = past.findLastIndex(e => /^ev\d/.test(e.type)), out = { dmg: hp ? +hp.type.slice(2) : 0 }; if (k < 0) return out;
+  const i = +past[k].type.slice(2), e = run.hazards?.[i]; if (e && t - past[k].t < 30) out.hz = { ...e, i, t: t - past[k].t, mask: past.slice(k).reduce((m, x) => (/^hit\d/.test(x.type) ? m | 1 << +x.type.slice(3) : m), 0) }; return out;
+}
 function playReplay(dt) {
   const R = replay; if (R.on && !R.wait) { R.t = Math.min(R.len, R.t + dt * R.rate); R.seek.value = R.t; }
   const run = R.runs[0], t = R.t, past = run.events.filter(e => e.t <= t), n = past.filter(e => e.type === 'solve').length, cp = run.splits.filter(x => x <= t).length;
-  const s = { ...pose(run, t), time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [] }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
+  const s = { ...pose(run, t), time: t, phase: 'race', cp, solved: track.blockers.map((_, i) => i < n), hit: [], ...hazardAt(run, past, t) }; if (R.runs[1]) s.rival = pose(R.runs[1], t);
   scene.render(s, dt, { other: s.rival, otherColor: TEAM[R.runs[1]?.team ?? 1].color }); drawMap(s);
-  txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), '');
+  txt($('clock'), fmt(t)); txt($('navkmh'), Math.round(s.v * 3.6)); txt($('tinfo'), `체크포인트 ${cp}/${track.checkpoints.length}`); txt($('surface'), ''); health(s.dmg);
 }
 
 // ---------- 루프 ----------
@@ -364,7 +393,8 @@ function sample(now) {
   const a = snaps[i], b = snaps[i + 1];
   if (!b || !('x' in a) || !('x' in b)) return a;
   const f = Math.max(0, Math.min(1, (T - a.T) / (b.T - a.T || 1))), mix = (p, q) => { const o = { ...q, h: p.h + wrap(q.h - p.h) * f }, jump = Math.hypot(q.x - p.x, q.z - p.z) > 12; for (const k of ['x', 'y', 'z', 'v', 'steer', 'grade', 'time']) if (k in q && k in p) o[k] = jump ? q[k] : p[k] + (q[k] - p[k]) * f; return o; };
-  const s = mix(a, b); if (a.rival?.x !== undefined && b.rival?.x !== undefined) s.rival = mix(a.rival, b.rival); return s;
+  const s = mix(a, b); if (a.rival?.x !== undefined && b.rival?.x !== undefined) s.rival = mix(a.rival, b.rival);
+  if (a.hz && b.hz?.i === a.hz.i) s.hz = { ...b.hz, t: a.hz.t + (b.hz.t - a.hz.t) * f }; return s;
 }
 let prev = performance.now(), gripT = 1, micT = 0;
 (function frame(now) {

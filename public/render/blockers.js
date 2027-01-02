@@ -12,7 +12,7 @@ const lit = (mats, m, k = 0.5) => { const c = mats.keep(m.clone()); c.emissive.s
 const glow = (mats, color, k = 1) => mats.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: k <= 1 }));
 const mesh = (g, geo, mat, { cast = true } = {}) => { const m = new THREE.Mesh(geo instanceof Geo ? geo.build({ smooth: 0.7 }) : geo, mat); m.castShadow = cast; m.receiveShadow = true; g.add(m); return m; };
 /** 모델 하나를 원하는 크기(가장 긴 변)로 놓는다 */
-const place = (mats, parent, name, size, { tint, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0 } = {}) => mats.model(name).then(ps => { if (!ps.length) return; const o = new THREE.Group(); for (const p of name === 'snowmobile' ? ps : ps.slice(0, 1)) { let mat = p.mat; if (tint) { mat = mats.keep(mat.clone()); mat.color.set(tint); } mesh(o, p.geo, mat); } const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); o.scale.setScalar(size / Math.max(b.x, b.y, b.z)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); parent.add(o); });
+export const place = (mats, parent, name, size, { tint, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0 } = {}) => mats.model(name).then(ps => { if (!ps.length) return; const o = new THREE.Group(); for (const p of name === 'snowmobile' ? ps : ps.slice(0, 1)) { let mat = p.mat; if (tint) { mat = mats.keep(mat.clone()); mat.color.set(tint); } mesh(o, p.geo, mat); } const b = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); o.scale.setScalar(size / Math.max(b.x, b.y, b.z)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); parent.add(o); });
 
 const HERD = { geese: ['goose', 1.35, 1.5, 2], lizards: ['komodo', 1, 2.5, 4], goats: ['goat', 1.05, 1.9, 4], monkeys: ['macaque', 1.25, 1.6, 2] };
 const PILE = {

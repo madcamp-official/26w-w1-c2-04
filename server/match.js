@@ -7,11 +7,11 @@ const GRACE = 30, EMPTY_LIMIT = 30, COVER_AFTER = 12, MAX_LOG = 6000;
 const num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : null);
 
 export class Match {
-  /** teams: [[{ userId, roles }]], missions와 seed: 이 경기의 미니게임 배치. 두 팀이 같은 것을 받는다 */
-  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
-    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, seed, over: false, graceEnd: null, clock: 0 });
+  /** teams: [[{ userId, roles }]], missions, hazards, seed: 이 경기의 미니게임과 맵 이벤트 배치. 두 팀이 같은 것을 받는다 */
+  constructor({ id, mode, gameMode = 'TRIO', track, timeLimit, teams, rng, missions, hazards, seed = Math.floor((rng ?? Math.random)() * 2 ** 32) }) {
+    Object.assign(this, { id, mode, gameMode, roles: modeOf(gameMode).roles, track, timeLimit, missions, hazards, seed, over: false, graceEnd: null, clock: 0 });
     this.teams = teams.map((players, index) => ({
-      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, seed }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
+      index, game: new Game(track, rng, { gates: !!modeOf(gameMode).gates, missions, hazards, seed }), players: players.map(p => ({ userId: p.userId, roles: [...p.roles], home: p.roles.join('+'), online: true, inputs: 0, log: [] })),
       events: [], empty: 0, forfeit: false, covered: false,
     }));
   }
@@ -46,7 +46,8 @@ export class Match {
     for (const t of live) {
       const g = t.game; g.step(dt);
       for (const e of g.events) { t.out = (t.out ?? []).concat(e); if (e !== 'horn' && e !== 'tick' && e !== 'shift' && e !== 'empty' && t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]); }
-      g.events.length = 0;
+      for (const e of g.notes) if (t.events.length < 2000) t.events.push([+g.time.toFixed(2), e]);
+      g.events.length = g.notes.length = 0;
       // 오래 끊긴 사람의 역할은 팀원이 이어받을 수 있게 풀어 둔다. 돌아왔을 때 아직 비어 있으면 되찾는다
       for (const p of t.players) if (!p.online && p.roles.length && (p.offT = (p.offT ?? 0) + dt) > COVER_AFTER) { p.stash = p.roles; p.roles = []; t.changed = true; }
       t.empty = t.players.some(p => p.online) ? 0 : t.empty + dt;
@@ -75,7 +76,7 @@ export class Match {
       o.rank = this.order().indexOf(f.team) + 1;
       o.rival = { ratio: +g.ratio.toFixed(3), cp: g.cp, done: g.phase === 'finished', time: g.phase === 'finished' ? +g.time.toFixed(2) : null, out: other.forfeit };
       if (this.gameMode === 'TRIO' && f.player.roles.includes('pedal')) Object.assign(o.rival, { x: +g.x.toFixed(1), z: +g.z.toFixed(1) }); // 미니맵에 찍을 자리만
-      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air, boost: +g.boostT.toFixed(2), drift: g.drift });
+      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air, boost: +g.boostT.toFixed(2), drift: g.drift, dmg: Math.round(g.damage) });
     }
     return o;
   }

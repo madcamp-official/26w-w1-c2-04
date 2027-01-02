@@ -62,7 +62,7 @@ describe('미니게임 랜덤', { concurrency: true }, () => {
     a.send({ t: 'role', role: 'nav' }); b.send({ t: 'role', role: 'drive' }); await until(() => a.room.state === 'READY'); cs.forEach(c => c.send({ t: 'ready', v: true })); await until(() => a.room.canStart); a.send({ t: 'start' });
     const la = await a.wait('load'), lb = await b.wait('load'), room = app.rooms.of(a.user.id); assert.deepEqual(la.missions, room.missions); assert.ok(room.missions.includes('code')); assert.equal(lb.missions, undefined);
     assert.deepEqual((await a.wait('start')).missions, room.missions); assert.equal((await b.wait('start')).missions, undefined); await until(() => a.room.state === 'PLAYING', '출발', 8000);
-    const g = room.match.teams[0].game; assert.equal(g.seed, room.seed); face(g, g.blockers.findIndex(x => x.type === 'quiz')); nearFinish(g); b.send({ t: 'pedal', thr: 1, brk: 0 }); const r = await a.wait('result');
+    const g = room.match.teams[0].game; assert.equal(g.seed, room.seed); face(g, Math.max(0, g.blockers.findIndex(x => x.type === 'quiz'))); nearFinish(g); b.send({ t: 'pedal', thr: 1, brk: 0 }); const r = await a.wait('result');
     for (const c of cs) assert.ok(!c.log.some(m => { const s = JSON.stringify(m); return s.includes('"seed"') || s.includes(String(room.seed)) || s.includes('"answer"'); }));
     const rep = await a.api(`/api/replay?match=${r.matchId}&team=0`); assert.deepEqual(rep.missions, la.missions); assert.ok(!('plan' in rep) && !JSON.stringify(rep).includes('"seed"'));
   });

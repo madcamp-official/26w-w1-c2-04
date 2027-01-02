@@ -20,20 +20,24 @@ export async function loadPart(name) { const g = await gltf.loadAsync(`${ROOT}as
 
 /** 모델의 재질을 도색에 맞게 다시 칠한다. 같은 이름의 재질은 하나로 합친다 */
 export function createPaint(type, color, { quality = 'high', accent = '#b8400f', ghost = false } = {}) {
-  const T = trimOf(type), made = new Map(), glossy = quality === 'high' && !ghost, uDirt = { value: ghost ? 0 : T.dirt }, uDust = { value: new THREE.Color(T.dust) };
+  const T = trimOf(type), made = new Map(), glossy = quality === 'high' && !ghost, uDirt = { value: ghost ? 0 : T.dirt }, uDust = { value: new THREE.Color(T.dust) }, uWear = { value: 0 }; // uWear 0~1: 달리며 쌓인 긁힘과 흙먼지
   // 아래쪽과 뒤쪽일수록 흙이 많이 튄다
-  const soil = m => { if (!T.dirt || ghost) return m; m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uDirt, uDust });
+  const soil = m => { if (ghost) return m; m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { uDirt, uDust, uWear });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform mat3 local; uniform vec3 localT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = local * position + localT;');
     s.uniforms.local = m.userData.local; s.uniforms.localT = m.userData.localT;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vP; uniform float uDirt; uniform vec3 uDust; float gSoil;
+      varying vec3 vP; uniform float uDirt, uWear; uniform vec3 uDust; float gSoil;
       float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float grain = n3(vP * 7.0) * 0.5 + n3(vP * 31.0) * 0.3 + n3(vP * 90.0) * 0.2;
-      gSoil = uDirt * smoothstep(0.25, 0.75, grain + (0.62 - vP.y) * 0.9 + max(0.0, -vP.z - 1.2) * 0.12);
-      diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.65 + grain * 0.5), gSoil * 0.9);`)
+      gSoil = min(1.0, uDirt + uWear * 1.1) * smoothstep(0.25 - uWear * 0.22 * uDirt, 0.75 - uWear * 0.2, grain + (0.62 - vP.y) * 0.9 + max(0.0, -vP.z - 1.2) * 0.12);
+      diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.65 + grain * 0.5), gSoil * 0.9);
+      if (uWear > 0.01) { // 옆으로 길게 난 긁힘. 찌그러뜨리는 대신 칠만 벗긴다
+        float cut = n3(vec3(vP.x * 5.0, vP.y * 170.0 + vP.z * 9.0 + vP.x * 14.0, vP.z * 1.6)), where_ = n3(vP * 2.3 + 7.0), sc = smoothstep(0.8 - uWear * 0.14, 0.86 - uWear * 0.1, cut) * smoothstep(0.62 - uWear * 0.34, 0.74 - uWear * 0.3, where_);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.135, 0.14), sc * 0.8); gSoil = max(gSoil, sc * 0.75);
+      }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, gSoil);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gSoil;');
     if (m.isMeshPhysicalMaterial) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1.0 - gSoil;');
@@ -53,7 +57,7 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
   };
   const DIRTY = new Set(['Paint 1', 'Paint 2', 'Trim', 'Mechanical', 'Tireside', 'Tiretread', 'Rim1', 'Rim2']);
   const swap = (src, mesh) => {
-    const k = src.name, id = DIRTY.has(k) && T.dirt ? `${k}|${mesh.uuid}` : k; // 흙은 부품 좌표로 계산하므로 부품마다 재질이 필요하다
+    const k = src.name, id = DIRTY.has(k) && !ghost ? `${k}|${mesh.uuid}` : k; // 흙은 부품 좌표로 계산하므로 부품마다 재질이 필요하다
     if (!made.has(id)) {
       const m = P[k]?.(src.clone()) ?? src.clone(); m.name = k;
       if (quality === 'low') { m.normalMap = null; m.aoMap = null; }
@@ -72,6 +76,7 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
       return root;
     },
     get(name) { return [...made.values()].filter(m => m.name === name); },
+    wear(v) { uWear.value = v; },
     setColor(c) { for (const m of this.get('Paint 1')) m.color.set(c); },
   };
 }
@@ -82,8 +87,9 @@ export function buildCar(type, color, { ghost = false, quality = 'high', flame =
   const own = m => { if (ghost) Object.assign(m, { transparent: true, opacity: 0.25, depthWrite: false }); return m; };
   g.add(sway); sway.visible = false;
   const wheels = [[1, AXLE.front], [-1, AXLE.front], [1, AXLE.rear], [-1, AXLE.rear]].map(([x, z]) => { const w = new THREE.Group(), spin = new THREE.Group(); w.add(spin); w.position.set(x * AXLE.x, r, z - MID); g.add(w); return { w, spin, r, side: x }; });
-  const skin = { emissiveIntensity: 0.55 }; let flames = null;
+  const skin = { emissiveIntensity: 0.55 }; let flames = null, worn = 0;
   const car = { g, body: sway, wheels, skin, flames, length: 4.36, v: 0, acc: 0, setColor: c => c && paint.setColor(c), ready: null,
+    wear(v, dt) { if (!ghost) paint.wear(worn += (v - worn) * Math.min(1, dt * 2.5)); },
     update() { for (const m of paint.get('Brakelight')) m.emissiveIntensity = skin.emissiveIntensity * 1.6; } };
   car.ready = Promise.all([loadPart('body'), loadPart('wheel')]).then(([body, wheel]) => {
     paint.apply(body); body.position.set(0, T.lift, -MID); sway.add(body); sway.visible = true;

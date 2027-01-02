@@ -235,3 +235,18 @@ html{font-size:15px}
 #page .choices .choice{background:linear-gradient(90deg,#090b0ef2,#090b0e59),url(img/hero/wasteland.webp) center/cover;min-height:13rem}#page .choices .choice:nth-child(2){background:linear-gradient(90deg,#090b0ef2,#090b0e59),url(img/hero/frozen.webp) center/cover}#page .choice:hover{box-shadow:inset 0 0 0 3px var(--orange)}.choice:before,.choice:after{display:none!important}
 #page .lobby .seat>*{grid-row:auto}#page .mapsec .map.rnd>div{background:none;box-shadow:none;border:0}
 @media(max-width:850px){#page .lobby .seat{padding:1rem 1.1rem}#page .seatname strong{font-size:1.6rem}}
+
+/* 맵 이벤트 경고: 그림 표지와 차선. 미션 창이 떠 있으면 왼쪽으로 비켜 선다 */
+#alarm{position:absolute;left:50%;top:calc(var(--hud) + 1rem);transform:translateX(-50%);display:grid;justify-items:center;gap:.35rem;z-index:3;filter:drop-shadow(0 3px 10px #000a);animation:alarm-in .25s both}#alarm[hidden]{display:none}
+#alarm svg{width:6.6rem;height:6.1rem;animation:alarm-beat .5s 5 alternate}#alarm .tri{fill:#ffc21a;stroke:#15120a;stroke-width:5;stroke-linejoin:round}#alarm svg g{fill:#15120a}
+#alarm.now .tri{fill:#ff5a2c}#alarm .lanes{display:flex;gap:3px;padding:3px;background:#0b0e12d9;border-radius:6px}#alarm .lanes i{width:2.3rem;height:1.9rem;display:grid;place-items:center;font:800 1.05rem/1 var(--display);border-radius:4px;background:#5d1a10;color:#ffb9a6}
+#alarm .lanes .safe{background:#1fae62;color:#04150b}#alarm .lanes .flow{width:7.2rem;background:none;color:#ffd35c;letter-spacing:.35rem;font-size:1.5rem;animation:alarm-flow .5s infinite linear}#alarm .lanes .flow.rev{--r:-1}
+@keyframes alarm-in{from{opacity:0;transform:translate(-50%,-12px)}}@keyframes alarm-beat{to{transform:scale(1.1)}}@keyframes alarm-flow{from{transform:scaleX(var(--r,1)) translateX(-5px)}to{transform:scaleX(var(--r,1)) translateX(5px)}}
+#mission:not([hidden])~#alarm{left:1rem;top:calc(var(--hud) + 5.5rem);transform:none;animation:none}
+/* 차량 상태: 위에서 본 차. 아래에서부터 남은 만큼 찬다 */
+#health{position:absolute;right:1.5rem;bottom:8.6rem;width:2.1rem;filter:drop-shadow(0 1px 5px #000b)}.canboost #health{right:10.6rem}.solo #health{right:3.4rem;bottom:13.5rem}#health svg{display:block;width:100%}#health .tyre{fill:#0b0e12}#health .shell{fill:#0b0e12b8}#health .glass{fill:#0b0e12cc}
+#health .fill{fill:#f1f5f8;transform-origin:50% 100%;transform:scaleY(var(--hp,1));transition:transform .4s,fill .3s}#health.mid .fill{fill:#ffc21a}#health.bad .fill{fill:#ff5a2c}#health.bad svg{animation:alarm-beat .5s infinite alternate}#health.fix .fill{fill:#5ad0ff}
+#wash.snowed{background:radial-gradient(#ffffff55,#eef6fbd9);animation:fade 1.5s both}
+@media(max-width:760px),(max-height:520px){#alarm svg{width:4.6rem;height:4.25rem}#alarm .lanes i{width:1.7rem;height:1.4rem;font-size:.85rem}#alarm .lanes .flow{width:5.3rem;font-size:1.1rem}#health{width:1.6rem}}
+@media(max-width:760px){.solo #health{right:1rem;bottom:23rem}}@media(max-height:520px){.solo #health{right:10.6rem;bottom:8.6rem}}
+@media(prefers-reduced-motion:reduce){#alarm,#alarm *,#health svg{animation:none!important}}

@@ -60,6 +60,16 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 - 막는 자리는 맵마다 여섯 곳으로 정해져 있고, 무엇이 놓이는지는 판마다 바뀝니다. 맵별 후보 여덟 종에서 여섯을 겹치지 않게 뽑고, DUO와 TRIO에는 암호가 꼭 들어갑니다. 대전 두 팀은 같은 배치와 같은 문제를 받습니다 (`shared/missions.js`).
 - 미션 창은 맵의 재질을 따릅니다. `public/ui.css`의 `#mission[data-map=…]`에서 `--m-*` 변수만 바꾸면 됩니다.
 - 미션 종류: 경적, 방향키, 타이밍, 암호, 기억, 퀴즈, 전선 자르기, 주파수 맞추기, 두더지 잡기, 균형 잡기.
+- 맵 이벤트가 한 판에 두세 번 일어납니다 (`shared/events.js`). 130m 앞에서 시작하고, 2.5초 동안은 경고만 나옵니다. 네비게이터에게는 그림 표지가, 다른 역할에게는 소리와 진동만 갑니다.
+
+| 맵 | 이벤트 | 피하는 법 | 맞으면 |
+|---|---|---|---|
+| KAIST | 배달 로봇 행렬 | 줄이거나 가운데 빈 틈으로 | 감속, 피해 15 |
+| 설원 | 눈사태 | 부스터로 먼저 지나가거나 앞에서 멈춤 | 크게 감속, 피해 30 |
+| 정글 | 원숭이의 바나나 | 표지의 초록 차선 | 잠깐 미끄러짐, 피해 15 |
+| 황무지 | 낙석 | 표지의 초록 차선, 그림자 피하기 | 감속, 피해 25 |
+
+- 차량 피해는 0~100. 이벤트와 센 충돌(속도 7m/s 이상)로 쌓이고, 살짝 긁힌 것은 세지 않습니다. 50부터 최고 속도가 8% 낮고 흰 연기가 나며, 100이면 3초 동안 응급 수리를 하고 40으로 돌아옵니다. 탈락은 없고, 체크포인트마다 20 회복합니다.
 - 충돌, 부스터 부족, 미끄러짐은 알림 창 대신 화면 전체 효과와 소리로 알립니다. Windows에서 애니메이션을 꺼 두었어도 게임 안 연출은 나오며, 설정의 `주행 연출`에서 끌 수 있습니다.
 
 ## 기준
@@ -74,7 +84,7 @@ DUO의 지름길은 차단기로 막혀 있고 네비게이터가 260 m 안에�
 ## 구조
 
 ```
-shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, maps/ 맵 4종, calls.js 외침
+shared/   modes.js 모드별 인원·역할·권한, track.js 맵 로더, sim.js 차량 물리, missions.js 판마다 다른 미션 배치, events.js 맵 이벤트의 배치와 판정·차량 피해 기준, maps/ 맵 4종, calls.js 외침
 server/   app.js HTTP+WS, rooms.js 방과 상태 머신, match.js 경기와 판정, matchmaking.js 대기열,
           db.js 저장소 선택 (postgres.js, sqlite.js), persistence.js 저장 큐, auth.js 계정, api.js HTTP API
 public/   main.js 화면 전환, app/ 화면, scene.js와 render/ 맵 3D, booth.js 운전석과 뒷바퀴 3D
@@ -91,7 +101,7 @@ test/     자동 테스트
 
 ### DB
 
-`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치와 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다.
+`migrations/`의 SQL은 서버가 시작할 때 차례로 적용되고, 여러 번 실행해도 안전합니다. `002`가 `rooms`, `matches`, `map_records`, `user_statistics`에 `game_mode`를 더합니다. 그전 기록은 TRIO로 남습니다. `004`는 `matches.plan`에 그 판의 미션 배치, 이벤트 계획(`hazards`), 시드를 저장하며, 비어 있으면 배치가 고정이던 때의 경기입니다.
 
 `users`, `sessions`, `friends`, `rooms`, `room_members`, `matches`, `match_teams`(주행 경로 포함), `match_players`(입력 기록 포함), `match_results`, `match_events`, `map_records`, `user_statistics`
 
@@ -109,7 +119,7 @@ test/     자동 테스트
 | GET /api/stats?gameMode=DUO\|TRIO | 통계, 맵별 기록. 기본은 TRIO |
 | GET /api/ranking?kind=time\|friends\|rating\|points&map=&gameMode= | 랭킹 |
 | GET, POST /api/friends | 목록, `{nickname, remove?}` |
-| GET /api/replay?match=&team= | 주행 경로, 이벤트, 미션 배치 |
+| GET /api/replay?match=&team= | 주행 경로, 이벤트, 미션 배치, 맵 이벤트 계획 |
 | GET /api/metrics | 접속 수, 틱 시간, 왕복 지연, 거부한 입력 수 |
 
 ### WebSocket
@@ -130,7 +140,7 @@ test/     자동 테스트
 
 보내는 메시지: `hello, room, left, queue, load, start, resume, s`(초당 30회, 역할별로 다른 내용)`, call, rtc, result, error, replaced, stale, pong`
 
-`load`, `start`, `resume`의 `missions`는 도로를 보는 네비게이터와 솔로에게만 갑니다. 시드와 정답은 보내지 않습니다.
+`load`, `start`, `resume`의 `missions`는 도로를 보는 네비게이터와 솔로에게만 갑니다. 시드와 정답은 보내지 않습니다. 맵 이벤트 자리도 미리 보내지 않고, 시작하면 `s.hz`로 네비게이터와 솔로에게만 보냅니다. `s.dmg`는 차량 피해입니다.
 
 ## 시험
 

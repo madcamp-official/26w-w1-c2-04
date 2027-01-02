@@ -56,7 +56,7 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
     world.obstacles.forEach((h, i) => { h.p = s.hit?.[i] && !h.oil ? Math.min(1, h.p + dt * 2) : 0; h.g.visible = h.p < 1; h.g.position.y = h.y + Math.sin(h.p * Math.PI) * 3; h.g.rotation.z = h.p * 5; });
     world.gates.forEach((b, i) => { b.p = s.gates?.[i] ? Math.min(1, b.p + dt / 0.9) : 0; b.arm.rotation.z = b.p * b.p * (3 - 2 * b.p) * 1.35; });
     world.cps.forEach((ms, i) => ms.forEach(m => { const on = i === (s.cp ?? 0); m.visible = on || i === (s.cp ?? 0) - 1; m.material.color.set(on ? '#f36c32' : '#9ed6b5'); m.material.opacity = on ? 0.14 + Math.sin(t * 4) * 0.05 : 0.12; }));
-    world.anim.forEach(f => f(dt, t, s));
+    world.events(s.hz); world.anim.forEach(f => f(dt, t, s));
   }
   /** 느린 기기에서는 해상도 → 그림자 순으로 자동으로 낮춘다 */
   function adapt(dt) {

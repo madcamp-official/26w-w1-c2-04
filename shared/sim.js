@@ -1,5 +1,6 @@
 import { wrap, SURFACES } from './track.js';
 import { blockersOf, seeded } from './missions.js';
+import { DAMAGE, EVENTS, REACH, over, touching } from './events.js';
 
 export const GEARS = {
   '-1': { max: 9, acc: 6.5 },
@@ -29,11 +30,13 @@ function power(r, gear) {
 }
 
 export class Game {
-  /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), seed: 문제를 정하는 시드 */
-  constructor(track, rng = Math.random, { gates = false, missions = null, seed = Math.floor(rng() * 2 ** 32) } = {}) {
+  /** missions: 자리마다 놓을 미니게임 종류(없으면 맵의 원래 배치), hazards: 맵 이벤트 계획, seed: 문제를 정하는 시드 */
+  constructor(track, rng = Math.random, { gates = false, missions = null, hazards = [], seed = Math.floor(rng() * 2 ** 32) } = {}) {
     this.track = track;
     this.blockers = blockersOf(track, missions);
     this.seed = seed;
+    this.hazards = hazards; this.hazardN = 0; this.hazard = null; // 다음에 올 이벤트의 번호와 지금 벌어지는 이벤트 { i, t, mask, hurt }
+    this.damage = 0; this.bumpT = 0; this.fixing = false; this.notes = []; // notes: 팀에게는 보내지 않고 리플레이에만 남기는 기록
     const { path, s, d } = track.spawn, p = track.at(path, s, d);
     Object.assign(this, {
       x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
@@ -44,18 +47,29 @@ export class Game {
       solved: this.blockers.map(() => false), hit: track.obstacles.map(() => false),
       gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
       mission: null, events: [], trace: [], traceT: 0, splits: [],
-      stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
+      stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0, damage: 0, repair: 0 },
     });
   }
 
   emit(e) { this.events.push(e); }
+  note(e) { this.notes.push(e); }
+  /** 피해를 더한다(음수면 회복). 리플레이에서도 같은 상태를 그릴 수 있게 남긴다 */
+  hurt(n) {
+    const v = clamp(this.damage + n, 0, DAMAGE.max); if (v === this.damage) return;
+    if (n > 0) this.stats.damage += Math.round(v - this.damage);
+    this.damage = v; this.note(`hp${Math.round(v)}`);
+  }
+  /** 세게 부딪힌 만큼만 쌓인다. 살짝 긁히거나 벽에 붙어 달리는 동안 거듭 쌓이지 않는다 */
+  bump(impact) { if (impact < DAMAGE.big || this.bumpT > 0) return; this.bumpT = 1; this.hurt(Math.min(22, impact * 0.9)); }
+  /** 반 넘게 부서진 차는 최고 속도가 조금 낮다 */
+  get top() { return this.track.physics.topSpeed * (this.damage >= DAMAGE.limp ? DAMAGE.slow : 1); }
   int(n) { return Math.floor(this.rng() * n); }
   /** 새 문제를 낼 때마다 난수를 그 문제 전용으로 바꾼다. 몇 번 틀렸든 다음 문제와 다른 미니게임, 상대 팀의 문제는 달라지지 않는다 */
   fresh(m) { const k = Math.floor(m.n); m.tries ??= []; m.tries[k] = (m.tries[k] ?? 0) + 1; this.rng = seeded(this.seed, 2, m.i, k, m.tries[k]); }
 
   /** 자동 변속. 멈춘 채 브레이크를 계속 밟으면 후진, 악셀을 밟으면 다시 전진한다 */
   autoGear(dt) {
-    const top = this.track.physics.topSpeed;
+    const top = this.top;
     if (this.gear < 0) { if (this.thr > 0.1 && this.v > -0.6) this.gear = 1; return; }
     this.backT = this.brk > 0.5 && this.thr < 0.1 && this.v < 0.4 ? this.backT + dt : 0;
     if (this.backT > 0.35) { this.gear = -1; this.backT = 0; return; }
@@ -142,10 +156,15 @@ export class Game {
     this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.track.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
-    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT', 'bumpT']) this[k] = Math.max(0, this[k] - dt);
+
+    if (this.damage >= DAMAGE.max && !this.air && !this.fixing) { // 탈락은 없다. 그 자리에서 잠깐 고치고 다시 달린다
+      Object.assign(this, { fixing: true, hold: Math.max(this.hold, DAMAGE.repair), lat: 0, drift: 0, settleT: 0, boostT: 0, gear: 1 }); this.stats.repair++; this.emit('broken');
+    } else if (this.fixing && this.hold <= 0) { this.fixing = false; this.hurt(DAMAGE.after - DAMAGE.max); this.emit('fixed'); }
 
     if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else { this.autoGear(dt); this.stepDrift(dt); this.drive(dt); }
     this.collide();
+    this.stepHazard(dt);
     this.checkpoint();
     this.stepMission(dt);
 
@@ -168,7 +187,7 @@ export class Game {
     // 후진 중에는 브레이크 페달이 뒤로 가는 힘, 악셀이 제동이 된다
     const back = this.gear < 0, gas = back ? this.brk : this.thr, stop = back ? this.thr : this.brk, boost = this.boostT > 0 && !back;
     {
-      const g = GEARS[this.gear], dir = Math.sign(this.gear), max = g.max * phy.topSpeed * (boost ? BOOST.top : 1), r = this.v * dir / max;
+      const g = GEARS[this.gear], dir = Math.sign(this.gear), max = g.max * this.top * (boost ? BOOST.top : 1), r = this.v * dir / max;
       rpm = clamp(r, 0.15, 1.12);
       if (this.shiftT <= 0 && !this.air) {
         if (r >= 1) a -= dir * Math.min(9, (r - 1) * max * 2);
@@ -176,7 +195,7 @@ export class Game {
         if (gas < 0.05 && r > 0) a -= dir * 0.8;
       }
       // 부스터는 악셀과 따로 밀어 준다
-      if (boost && !this.air && this.v < GEARS[5].max * phy.topSpeed * BOOST.top) a += BOOST.acc * Math.max(0.6, sf.acc);
+      if (boost && !this.air && this.v < GEARS[5].max * this.top * BOOST.top) a += BOOST.acc * Math.max(0.6, sf.acc);
     }
     this.rpm = toward(this.rpm, rpm, dt * 4);
     if (!this.air) {
@@ -231,7 +250,7 @@ export class Game {
     this.vy -= GRAVITY * dt;
     this.y += this.vy * dt;
     if (!g.gap && this.y <= g.y) {
-      if (this.y < g.y - 2.2) { this.stats.crash++; this.emit('crash'); return this.respawn(); }
+      if (this.y < g.y - 2.2) { this.stats.crash++; this.emit('crash'); this.hurt(15); return this.respawn(); }
       if (this.vy < -4) this.emit('land');
       Object.assign(this, { air: false, y: g.y, vy: 0, lastRoadY: g.y });
     } else if (this.y < this.lastRoadY - 12) this.respawn();
@@ -269,6 +288,7 @@ export class Game {
     const c = this.track.checkpoints[this.cp];
     if (!c || this.prog < c.s || this.prog > c.s + 60) return;
     this.cp++;
+    if (!this.fixing) this.hurt(-DAMAGE.heal);
     this.splits.push(+this.time.toFixed(2));
     this.emit('checkpoint');
   }
@@ -282,7 +302,7 @@ export class Game {
       // 도로 방향으로 차체를 눕히고, 벽에 부딪힌 성분만큼 속도를 잃는다
       const fwd = Math.cos(this.h - p.h) >= 0 ? p.h : p.h + Math.PI;
       const diff = wrap(fwd - this.h), impact = Math.max(Math.abs(Math.sin(diff) * this.v), Math.abs(this.lat));
-      if (impact > 3) { this.stats.crash++; this.emit('wall'); this.v *= 1 - 0.45 * phy.impact; }
+      if (impact > 3) { this.stats.crash++; this.emit('wall'); this.bump(impact); this.v *= 1 - 0.45 * phy.impact; }
       this.h = wrap(this.h + diff * 0.12);
       this.lat = 0;
       this.locate();
@@ -293,7 +313,7 @@ export class Game {
       if (over > 0) {
         this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
         const into = this.v * Math.cos(this.h - p.h);
-        if (into > 3) { this.stats.crash++; this.emit('crash'); }
+        if (into > 3) { this.stats.crash++; this.emit('crash'); this.bump(into); }
         if (into > 0) this.v *= -0.25;
         this.lat = 0;
         this.locate();
@@ -303,7 +323,7 @@ export class Game {
       const over = this.s - (t.gateAt(this.path) - 3);
       if (over > 0 && over < 6) {
         this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
-        if (this.v * Math.cos(this.h - p.h) > 3) { this.stats.crash++; this.emit('crash'); }
+        const into = this.v * Math.cos(this.h - p.h); if (into > 3) { this.stats.crash++; this.emit('crash'); this.bump(into); }
         this.v *= -0.25; this.lat = 0;
         this.locate();
       }
@@ -314,9 +334,32 @@ export class Game {
       this.hit[j] = true;
       if (o.fx === 'oil') { this.oilT = 1.3; this.emit('oil'); return; }
       this.v *= 1 - (1 - o.keep) * phy.impact;
-      if (o.fx === 'crash' || o.fx === 'blast') this.stats.crash++;
+      if (o.fx === 'crash' || o.fx === 'blast') { this.stats.crash++; this.hurt(o.fx === 'blast' ? 22 : 12); }
       this.emit(o.fx);
     });
+  }
+
+  // ---- 맵 이벤트 ----
+  /** 팀의 차가 정해진 거리까지 오면 시작한다. 경고가 먼저 나가고, 어디가 언제 위험한지는 pieces()가 정한다 */
+  stepHazard(dt) {
+    const h = this.hazard, next = this.hazards[this.hazardN];
+    if (!h) {
+      if (!next || this.path !== 0) return;
+      const dist = next.s - this.prog; if (dist > REACH) return;
+      if (dist < 40) { this.hazardN++; return; } // 지름길로 바로 앞에 나온 경우. 피할 시간이 없으므로 일어나지 않는다
+      if (this.blockers.some((b, i) => !this.solved[i] && b.s < next.s)) return;
+      this.hazard = { i: this.hazardN++, t: 0, mask: 0, hurt: false }; this.emit('warn'); this.note(`ev${this.hazard.i}`); return;
+    }
+    h.t += dt; const e = this.hazards[h.i];
+    if (this.path === 0 && this.hold <= 0 && !this.air) {
+      const k = touching(e, h.t, h.mask, this.s, this.d, this.track.main);
+      if (k >= 0) {
+        h.mask |= 1 << k; this.note(`hit${k}`); this.emit(e.type);
+        if (e.type === 'fruit') this.oilT = 0.9; else this.v *= { avalanche: 0.25, rock: 0.45, robot: 0.6 }[e.type];
+        if (!h.hurt) { h.hurt = true; this.hurt(EVENTS[this.track.id].dmg); } // 여러 조각에 닿아도 피해는 한 번
+      }
+    }
+    if (over(e, h.t, this.prog)) this.hazard = null;
   }
 
   // ---- 시야 담당 미션 ----
@@ -424,10 +467,12 @@ export class Game {
   view(roles) {
     const solo = roles.includes('solo'), nav = solo || roles.includes('nav'), drive = solo || roles.includes('drive'), steer = roles.includes('steer'), pedal = drive || roles.includes('pedal');
     const r = (v, n = 3) => +v.toFixed(n);
-    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), cp: this.cp, ratio: r(this.ratio) };
+    const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), ...(this.fixing ? { fixing: true } : {}), cp: this.cp, ratio: r(this.ratio) };
     const m = this.mission, A = m?.type === 'code' ? m.seq.slice(0, 2).join('') : undefined, B = m?.type === 'code' ? m.seq.slice(2).join('') : undefined;
     if (nav) {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
+      o.dmg = Math.round(this.damage);
+      if (this.hazard) { const { i, t, mask } = this.hazard; o.hz = { ...this.hazards[i], i, t: r(t), mask }; }
       if (this.gates) Object.assign(o, { gates: this.gates, gate: this.gateAhead(), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
       if (m) {
         o.m = { i: m.i, type: m.type, lock: m.lock > 0, n: m.n, dist: Math.max(0, Math.round(this.blockers[m.i].s - 4 - this.prog)) };

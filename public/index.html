@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0e11">
-<meta name="description" content="Who's Driving? — 2인·3인 협동 레이싱">
+<meta name="description" content="Who's Driving? — 혼자, 둘이, 셋이 나눠 잡는 레이싱">
 <title>Who's Driving?</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e11'/%3E%3Cpath d='M8 26V7m0 0c6-5 10 5 17 0v12c-7 5-11-5-17 0' fill='none' stroke='%23ff6b2c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="racing.css">
-<link rel="preload" as="image" href="img/rally-hero.webp" fetchpriority="high">
+<link rel="stylesheet" href="ui.css">
+<link rel="preload" as="image" href="img/hero/kaist.webp" fetchpriority="high">
 <link rel="preload" as="font" href="fonts/BarlowCondensed-ExtraBoldItalic.ttf" type="font/ttf" crossorigin>
 <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
 </head>
@@ -20,7 +21,8 @@
 <div id="game">
   <section id="view" aria-label="전방 시야"><div id="canvas"></div><i id="edge"></i></section>
 
-  <section id="booth" aria-label="차량 화면"><div id="boothCanvas"></div><div id="grip" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0"></div><p id="offRoad" hidden>노면 이탈</p></section>
+  <section id="booth" aria-label="차량 화면"><div id="boothCanvas"></div><div id="grip" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0"></div></section>
+  <canvas id="fxcanvas" aria-hidden="true"></canvas><div id="wash" aria-hidden="true"></div>
 
   <section id="dash">
     <div id="steerPanel" class="panel">
@@ -28,23 +30,18 @@
         <i class="edge" id="offL">왼쪽<br>이탈</i>
         <div class="wheelbox">
           <svg id="arc" viewBox="-120 -120 240 240" aria-hidden="true"><path id="arcBg" fill="none" stroke="var(--char)" stroke-width="9"/><path id="arcOn" fill="none" stroke="var(--orange)" stroke-width="9"/><path id="arcEnds" stroke="var(--cream)" stroke-width="3"/></svg>
-          <svg id="wheel" viewBox="-110 -110 220 220" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0">
-            <circle r="84" fill="none" stroke="var(--cream)" stroke-width="19"/>
-            <path d="M-78 -4 H-24 M78 -4 H24 M0 24 V78" stroke="var(--cream)" stroke-width="15"/>
-            <circle r="28" fill="var(--cream)"/><circle r="11" fill="var(--green)"/>
-            <path d="M0 -94 V-74" stroke="var(--orange)" stroke-width="15"/>
-          </svg>
+          <div id="wheel" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0"></div>
         </div>
         <i class="edge" id="offR">오른쪽<br>이탈</i>
       </div>
       <p id="angle"><span id="angDir">가운데</span> <b class="num" id="angNum">0°</b></p>
       <div class="keys"><kbd id="kA">A</kbd><span>핸들을 잡고 돌려도 돼요</span><kbd id="kD">D</kbd></div>
-      <button id="driftBtn" type="button"><strong>드리프트</strong> <kbd id="kDrift">스페이스</kbd><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span></button>
+      <button id="driftBtn" type="button"><i class="lever"></i><strong>드리프트</strong> <kbd id="kDrift">스페이스</kbd><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span></button>
       <p class="secret" id="codeA"></p>
     </div>
     <div id="pedalPanel" class="panel">
       <div class="dialbox">
-        <svg id="dial" viewBox="-110 -110 220 190" aria-hidden="true"></svg>
+        <svg id="dial" viewBox="-110 -110 220 220" aria-hidden="true"></svg>
         <div class="dialnum"><output id="kmh" class="num">0</output><span>km/h</span></div>
         <div class="gearnum"><output id="pGear" class="num">D1</output><span>자동 변속</span></div>
       </div>
@@ -65,19 +62,21 @@
     <div id="track"><div id="line"></div><div id="tinfo"></div></div>
     <div id="crew"></div>
     <button id="mic" aria-pressed="false" hidden>마이크 꺼짐 <kbd>V</kbd></button>
-    <button id="mute">소리 끄기 <kbd>M</kbd></button>
+    <button id="sound" aria-expanded="false" aria-controls="mixbox">소리</button>
     <button id="quit">나가기</button>
   </header>
 
   <div id="navhud">
-    <div id="mapbox"><canvas id="map" width="360" height="360"></canvas><small id="attr"></small></div>
     <div id="speedo"><span id="surface"></span><output id="navkmh" class="num">0</output><span>km/h</span></div>
     <div id="driver"><header>운전자 <b id="dState">대기</b></header><div class="dsteer"><i id="dSteer"></i></div><div class="dbar"><span>가속</span><i id="dThr"></i></div><div class="dbar brake"><span>제동</span><i id="dBrk"></i></div></div>
     <button id="gateBtn" hidden><strong>지름길 열기</strong> <span id="gateDist" class="num"></span> <kbd>F</kbd></button>
     <div id="mission" hidden><header><b id="mTitle"></b><span id="mDist" class="num"></span></header><p id="mHelp"></p><div id="mBody"></div></div>
-    <div id="navkeys"><button id="resetBtn">차량 복구 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button></div>
+    <div id="navkeys"><button id="resetBtn">차량 복구 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button><span>화면을 끌면 시점 이동</span></div>
   </div>
-  <button id="boostBtn" aria-label="부스터 쓰기"><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span><strong>부스터</strong><kbd id="kBoost">E</kbd></button>
+  <div id="mapbox"><canvas id="map" width="480" height="480"></canvas><small id="attr"></small></div>
+  <div id="mixbox" hidden></div>
+  <div id="cine" aria-live="polite"><div id="cineBox"></div></div>
+  <button id="boostBtn" aria-label="부스터 쓰기"><i class="cap"></i><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span><strong>부스터</strong><kbd id="kBoost">E</kbd></button>
   <div id="calls" aria-label="빠른 외침"></div>
   <div id="heard" aria-live="polite"></div>
   <div id="cover" hidden></div>

@@ -2,7 +2,7 @@ import { persistence } from './persistence.js';
 // 방과 경기 진행 상태. 상태는 서버만 바꾸며, 허용된 전환만 통과한다.
 import { MAPS, getTrack } from '../shared/maps/index.js';
 import { Match } from './match.js';
-import { GAME_MODES, MATCH_TYPES, modeOf, sizeOf } from '../shared/modes.js';
+import { MATCH_TYPES, modeOf, playable, sizeOf } from '../shared/modes.js';
 import { UserError } from './auth.js';
 import { CALLS } from '../shared/calls.js';
 
@@ -12,7 +12,7 @@ const NEXT = {
   LOADING: ['COUNTDOWN', 'ROOM_LOBBY'], COUNTDOWN: ['PLAYING', 'ROOM_LOBBY'], PLAYING: ['FINISHED', 'ROOM_LOBBY'], FINISHED: ['RESULT'], RESULT: ['ROOM_LOBBY'],
 };
 const LOBBY = new Set(['ROOM_LOBBY', 'ROLE_SELECTION', 'READY']), LIVE = new Set(['COUNTDOWN', 'PLAYING']);
-const T = { load: 30, away: 30, ready: 40, finished: 2.5, coopLimit: 600 };
+const T = { load: 30, away: 30, ready: 40, finished: 6.5, coopLimit: 600 };
 export const LIMITS = [180, 300, 420, 600];
 const fail = m => { throw new UserError(m); };
 const mapIds = MAPS.map(m => m.mapId);
@@ -24,11 +24,11 @@ export class RoomManager {
   code() { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let c; do c = Array.from({ length: 4 }, () => abc[Math.floor(this.rng() * abc.length)]).join(''); while (this.rooms.has(c) || this.pendingCodes.has(c)); return c; }
 
   async create({ mode = 'coop', gameMode = 'TRIO', visibility = 'private', mapId = 'kaist', timeLimit = 300, origin = 'custom' }, hostId = null) {
-    if (!Object.hasOwn(MATCH_TYPES, mode) || !Object.hasOwn(GAME_MODES, gameMode)) fail('없는 게임 모드예요.');
+    if (!playable(gameMode, mode) && mode !== 'practice') fail('없는 게임 모드예요.');
     if (mode === 'practice') gameMode = 'TRIO'; // 혼자 하는 연습은 모든 조작을 맡으므로 모드 구분이 없다
     if (this.rooms.size >= 300) fail('서버에 방이 가득 찼어요. 잠시 뒤 다시 시도해 주세요.');
     const room = {
-      code: this.code(), mode, gameMode, origin, visibility: visibility === 'public' && mode !== 'practice' ? 'public' : 'private', mapId: mapId === 'random' || mapIds.includes(mapId) ? mapId : 'kaist',
+      code: this.code(), mode, gameMode, origin, visibility: visibility === 'public' && mode !== 'practice' && gameMode !== 'SOLO' ? 'public' : 'private', mapId: mapId === 'random' || mapIds.includes(mapId) ? mapId : 'kaist',
       timeLimit: LIMITS.includes(timeLimit) ? timeLimit : 300, hostId, state: 'ROOM_LOBBY', members: new Map(), match: null, timer: null, result: null, notice: null, swaps: new Map(),
     };
     this.pendingCodes.add(room.code);
@@ -112,13 +112,14 @@ export class RoomManager {
         this.lobbyOnly(room); this.hostOnly(room, userId); if (room.origin !== 'custom') fail('자동 매칭 방의 설정은 바꿀 수 없어요.');
         if (msg.mapId !== undefined) { if (msg.mapId !== 'random' && !mapIds.includes(msg.mapId)) fail('없는 맵이에요.'); room.mapId = msg.mapId; }
         if (msg.timeLimit !== undefined) { if (!LIMITS.includes(msg.timeLimit)) fail('고를 수 없는 제한 시간이에요.'); room.timeLimit = msg.timeLimit; }
-        if (msg.visibility !== undefined && room.mode !== 'practice') room.visibility = msg.visibility === 'public' ? 'public' : 'private';
+        if (msg.visibility !== undefined && full(room) > 1 && room.mode !== 'practice') room.visibility = msg.visibility === 'public' ? 'public' : 'private';
         const mode = msg.mode ?? room.mode, gameMode = mode === 'practice' ? 'TRIO' : msg.gameMode ?? room.gameMode;
         if (mode !== room.mode || gameMode !== room.gameMode) {
-          if (!Object.hasOwn(MATCH_TYPES, mode) || !Object.hasOwn(GAME_MODES, gameMode)) fail('없는 게임 모드예요.'); if (room.members.size > sizeOf(gameMode, mode)) fail('인원이 많아서 그 모드로 바꿀 수 없어요.');
-          Object.assign(room, { mode, gameMode }); if (mode === 'practice') room.visibility = 'private'; room.swaps.clear();
+          if (!playable(gameMode, mode)) fail('없는 게임 모드예요.'); if (room.members.size > sizeOf(gameMode, mode)) fail('인원이 많아서 그 모드로 바꿀 수 없어요.');
+          Object.assign(room, { mode, gameMode }); if (mode === 'practice' || gameMode === 'SOLO') room.visibility = 'private'; room.swaps.clear();
           // 새 모드에 없는 역할은 비우고, 한 팀에 몰리지 않게 나눈다
           let i = 0; const held = new Set(); for (const m of room.members.values()) { m.team = teamsOf(room) > 1 ? Math.floor(i++ / perTeam(room)) : 0; m.roles = m.roles.filter(r => rolesOf(room).includes(r) && !held.has(`${m.team}${r}`)); if (mode !== 'practice') m.roles = m.roles.slice(0, 1); m.roles.forEach(r => held.add(`${m.team}${r}`)); save(m); }
+          if (gameMode === 'SOLO') me.roles = ['solo'];
         }
         for (const m of room.members.values()) m.ready = false; this.persistence.write('updateRoom', room); break;
       }
@@ -133,7 +134,7 @@ export class RoomManager {
         const o = room.members.get(msg.to); if (!o || o === me || o.team !== me.team || !me.voice || !o.voice || !o.online) return;
         if (!msg.data || typeof msg.data !== 'object') return; this.hub.send(o.userId, { t: 'rtc', from: userId, data: msg.data }); return;
       }
-      case 'again': if (room.state !== 'RESULT') return; this.toLobby(room, null); if (msg.ready && me.roles.length) me.ready = true; break;
+      case 'again': if (room.state !== 'RESULT') return; this.toLobby(room, null); if (msg.ready && me.roles.length) me.ready = true; if (msg.ready && room.gameMode === 'SOLO') { this.sync(room); return this.load(room); } break;
       case 'cover': if (!LIVE.has(room.state) || !room.match.cover(userId, msg.role)) fail('지금은 그 역할을 맡을 수 없어요.'); this.hub.send(userId, { t: 'resume', ...this.startInfo(room, userId) }); break;
       case 'call': { const f = room.match?.find(userId); if (!f || !LIVE.has(room.state)) return; const r = f.player.roles.find(x => CALLS[x]?.[msg.i]); const text = msg.i === 'code' ? this.codeCall(f) : r && CALLS[r][msg.i]; if (!text || (f.player.callAt ?? 0) > Date.now() - 350) return; f.player.callAt = Date.now(); for (const p of f.team.players) this.hub.send(p.userId, { t: 'call', from: userId, role: f.player.roles[0], text }); return; }
       default: return;
@@ -192,7 +193,7 @@ export class RoomManager {
   }
   startInfo(room, userId) {
     const f = room.match.find(userId); if (!f) return {};
-    const ghost = f.player.roles.includes('nav') && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
+    const ghost = f.player.roles.some(r => r === 'nav' || r === 'solo') && room.mode !== 'versus' ? room.ghosts?.get(f.team.index) ?? null : null;
     return { matchId: room.match.id, mapId: room.mapId, version: room.track.version, mode: room.mode, gameMode: room.gameMode, team: f.team.index, roles: f.player.roles, limit: room.match.timeLimit, ghost };
   }
   /** 재접속한 사람에게 현재 상태를 그대로 돌려준다 */

@@ -1,5 +1,5 @@
 export default {
-  mapId: 'jungle', version: 1, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 30초 ~ 4분', medals: [175, 235, 320],
+  mapId: 'jungle', version: 2, name: 'JUNGLE RUSH', difficulty: '상급', level: 4, estimate: '2분 ~ 3분 30초', medals: [152, 205, 280],
   description: '좁은 흙길과 진흙, 나무다리가 이어지는 밀림. 폭포 옆 벼랑길을 지나 강 하류로 빠져나옵니다.',
   features: ['진흙 구간', '폭포 벼랑길', '거목 사이 숨은 길'],
   vehicleType: 'jeep', vehicleColor: '#4d6b2f',
@@ -14,7 +14,7 @@ export default {
     ],
     zones: [
       { from: 1.6, to: 2.5, surface: 'mud' }, { from: 5.4, to: 6.4, surface: 'mud' }, { from: 13.5, to: 14.6, surface: 'mud' }, { from: 16.2, to: 17, surface: 'wood' },
-      { from: 18.2, to: 19, surface: 'mud' }, { from: 24.4, to: 25.4, surface: 'mud' }, { from: 30.5, to: 31.4, surface: 'mud' }, { from: 32.1, to: 32.7, surface: 'wood' }, { from: 34.4, to: 35.2, surface: 'mud' },
+      { from: 18.2, to: 19, surface: 'mud' }, { from: 24.4, to: 25.4, surface: 'water' }, { from: 30.5, to: 31.4, surface: 'mud' }, { from: 32.1, to: 32.7, surface: 'wood' }, { from: 34.4, to: 35.2, surface: 'mud' },
     ],
     structures: [{ from: 16.2, to: 17, type: 'bridge' }, { from: 32.1, to: 32.7, type: 'bridge' }],
     edges: [{ from: 16.1, to: 17.1, edge: 'log' }, { from: 32, to: 32.8, edge: 'log' }, { from: 19.6, to: 22.4, edge: 'mossrock' }, { from: 8, to: 12, edge: 'mossrock' }],
@@ -29,15 +29,16 @@ export default {
   checkpoints: [{ p: 4.6, name: '첫 언덕' }, { p: 9, name: '이끼 절벽' }, { p: 14.8, name: '강가' }, { p: 18.6, name: '나무다리 건너' }, { p: 22.3, name: '폭포 위' }, { p: 26, name: '거목 숲' }, { p: 31.5, name: '하류' }, { p: 35.5, name: '정글 출구' }],
   blockers: [
     { type: 'arrows', p: 3.4, skin: 'logs', title: '통나무가 쏟아졌다' },
+    { type: 'whack', p: 7.6, skin: 'vines', title: '덩굴이 길을 뒤덮었다' },
     { type: 'horn', p: 12.5, skin: 'monkeys', title: '원숭이 떼가 길을 차지했다' },
-    { type: 'memory', p: 22.8, skin: 'laser', title: '고대 유적의 빛 장벽' },
-    { type: 'code', p: 30.3, skin: 'door', title: '탐사대 철문이 잠겨 있다' },
-    { type: 'timing', p: 33.6, skin: 'gate', title: '강변 초소 차단기' },
+    { type: 'memory', p: 22.8, skin: 'glyph', title: '고대 유적의 빛 장벽' },
+    { type: 'code', p: 30.3, skin: 'stonedoor', title: '유적의 돌문이 잠겨 있다' },
+    { type: 'timing', p: 33.6, skin: 'spikes', title: '가시 함정이 오르내린다' },
   ],
   obstacles: [
-    ['log', 1.4, -3], ['rock', 2.3, 2.8], ['rock', 4.3, -2.8], ['log', 6.7, 3], ['rock', 8.4, -3], ['rock', 9.6, 3], ['log', 11.4, -3], ['rock', 14.2, 2.6], ['crate', 15.4, -2.6],
-    ['log', 18.1, -3], ['rock', 19.4, 2.8], ['rock', 20.6, -3], ['rock', 21.6, 3], ['log', 24, 3], ['crate', 25.6, -2], ['rock', 27, 2.8], ['rock', 29, -2.8], ['log', 31.4, 3], ['rock', 34.2, -2.8], ['crate', 36, 2.4],
-    ['rock', 2.5, 2.2, 'falls'], ['crate', 2.4, -1.8, 'hollow'],
+    ['log', 1.4, -3], ['rock', 2.3, 2.8], ['stump', 4.3, -2.8], ['log', 6.7, 3], ['rock', 8.4, -3], ['mudpit', 9.6, 3], ['log', 11.4, -3], ['rock', 14.2, 2.6], ['totem', 15.4, -2.6],
+    ['log', 18.1, -3], ['stump', 19.4, 2.8], ['rock', 20.6, -3], ['stump', 21.6, 3], ['log', 24, 3], ['totem', 25.6, -2], ['mudpit', 27, 2.8], ['stump', 29, -2.8], ['log', 31.4, 3], ['rock', 34.2, -2.8], ['totem', 36, 2.4],
+    ['rock', 2.5, 2.2, 'falls'], ['totem', 2.4, -1.8, 'hollow'],
   ],
   decorativeObjects: {
     scatter: [

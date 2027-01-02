@@ -1,7 +1,7 @@
 // 화면 전체가 함께 쓰는 도구와 상태
 import { MAPS, getTrack } from '/shared/maps/index.js';
-import { GAME_MODES, modeOf } from '/shared/modes.js';
-export { MAPS, getTrack, GAME_MODES, modeOf };
+import { GAME_MODES, modeOf, playable } from '/shared/modes.js';
+export { MAPS, getTrack, GAME_MODES, modeOf, playable };
 
 export const $ = id => document.getElementById(id);
 export function el(tag, props = {}, ...kids) {
@@ -18,18 +18,19 @@ export const when = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric',
 export const S = { user: null, lan: [], room: null, queue: null, screen: 'home', result: null, resultOpen: false, online: false, pendingJoin: null };
 
 export const ROLES = {
-  nav: { name: '네비게이터', full: '네비게이터', job: '경로 안내 · 부스터', desc: '도로 · 미니맵 · 장애물 미션 · 부스터 발동', keys: 'E 부스터 · C 시점 · R 복귀' },
+  nav: { name: '네비게이터', full: '네비게이터', job: '길 안내 · 부스터', desc: '앞길을 보는 유일한 사람 · 장애물 미션 · 부스터 발동', keys: 'E 부스터 · C 시점 · R 복귀 · 화면을 끌어 둘러보기' },
   steer: { name: '핸들', full: '핸들', job: '조향 · 드리프트', desc: '핸들 각도 · 도로 이탈 경고 · 드리프트로 부스터 충전', keys: 'A / D 조향 · 스페이스 드리프트 · 마우스 드래그' },
   drive: { name: '운전자', full: '운전자', job: '조향 · 가속 · 부스터', desc: '운전석 · 핸들 · 속도 · 자동 변속 · 드리프트 · 부스터', keys: 'A / D 조향 · W / S 가속, 브레이크 · 스페이스 드리프트 · Shift 부스터' },
-  pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동', desc: '속도 · RPM · 자동 변속', keys: 'W 가속 · S 브레이크, 멈춘 뒤 계속 누르면 후진' },
+  solo: { name: '솔로', full: '솔로 드라이버', job: '모든 조작', desc: '도로 · 미니맵 · 핸들 · 페달 · 드리프트 · 부스터 · 장애물 미션', keys: 'WASD 또는 방향키 운전 · 스페이스 드리프트 · Shift 부스터 · R 복귀 · C 시점' },
+  pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동 · 미니맵', desc: '속도와 엔진 회전수 · 팀에서 혼자 미니맵을 봐요', keys: 'W 가속 · S 브레이크, 멈춘 뒤 계속 누르면 후진' },
 };
 /** 같은 네비게이터라도 모드에 따라 맡는 일이 다르다 */
-export const roleInfo = (gameMode, r) => (r === 'nav' && gameMode === 'DUO' ? { ...ROLES.nav, job: '경로 안내 · 지름길', desc: '도로 · 미니맵 · 장애물 미션 · 지름길 개방 · 차량 복구', keys: 'F 지름길 열기 · C 시점 · R 복구' } : ROLES[r]);
-const MODE = { TRIO: { coop: '3인 협동', versus: '3대3 대전' }, DUO: { coop: '2인 협동', versus: '2대2 대전' } };
+export const roleInfo = (gameMode, r) => (r === 'nav' && gameMode === 'DUO' ? { ...ROLES.nav, job: '경로 안내 · 지름길', desc: '도로 · 미니맵 · 장애물 미션 · 지름길 차단기 개방 · 차량 복구', keys: 'F 지름길 열기 · C 시점 · R 복구' } : ROLES[r]);
+const MODE = { SOLO: { coop: '솔로 기록 도전' }, TRIO: { coop: '3인 협동', versus: '3대3 대전' }, DUO: { coop: '2인 협동', versus: '2대2 대전' } };
 export const modeName = (gameMode, mode) => (mode === 'practice' ? '연습' : MODE[gameMode ?? 'TRIO'][mode]);
 /** 메인 화면에서 고른 게임 모드. 방 만들기, 빠른 시작, 기록 화면이 함께 쓴다 */
 export const pick = { get mode() { return Object.hasOwn(GAME_MODES, localStorage.getItem('gameMode') ?? '') ? localStorage.getItem('gameMode') : 'TRIO'; }, set mode(v) { localStorage.setItem('gameMode', v); } };
-export const modePicker = (value, onpick, name = 'gamemode') => el('div', { className: 'modepick', role: 'radiogroup', 'aria-label': '게임 모드' }, [['DUO', '2인 1팀'], ['TRIO', '3인 1팀']].map(([v, t]) => el('label', {}, el('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onpick(v) }), el('span', {}, el('b', { textContent: v }), el('small', { textContent: t })))));
+export const modePicker = (value, onpick, name = 'gamemode', solo = false) => el('div', { className: 'modepick', role: 'radiogroup', 'aria-label': '게임 모드' }, [...(solo ? [['SOLO', '혼자']] : []), ['DUO', '2인 1팀'], ['TRIO', '3인 1팀']].map(([v, t]) => el('label', {}, el('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onpick(v) }), el('span', {}, el('b', { textContent: v }), el('small', { textContent: t })))));
 export const TEAM = [{ name: '레드', color: '#d9482b' }, { name: '블루', color: '#3c7cc4' }];
 export const MEDAL = ['금메달', '은메달', '동메달'];
 export const mapOf = id => MAPS.find(m => m.mapId === id);
@@ -45,7 +46,7 @@ export const person = (u, extra) => el('span', { className: 'person' }, avatar(u
 /** 맵 경로 그림. 미니맵과 같은 좌표를 쓴다 */
 export function route(id) {
   const m = getTrack(id).minimap, d = (l, c) => `M${l.map(p => p.map(v => (v * 100).toFixed(1)).join(' ')).join('L')}${c ? 'Z' : ''}`, dot = (p, r, f) => `<circle cx="${(p[0] * 100).toFixed(1)}" cy="${(p[1] * 100).toFixed(1)}" r="${r}" fill="${f}"/>`;
-  return html(`<svg class="route" viewBox="0 0 100 100" role="img" aria-label="코스 모양"><g fill="none" stroke-linejoin="round" stroke-linecap="round">${m.shortcuts.map(s => `<path d="${d(s)}" stroke="var(--orange)" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>`).join('')}<path d="${d(m.main, m.closed)}" stroke="currentColor" stroke-width="3"/></g>${m.checkpoints.map(p => dot(p, 1.9, 'var(--mint)')).join('')}${dot(m.start, 3, 'var(--orange)')}</svg>`);
+  return html(`<svg class="route" viewBox="0 0 100 100" role="img" aria-label="코스 모양"><g fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${d(m.main, m.closed)}" stroke="currentColor" stroke-width="3"/></g>${m.checkpoints.map(p => dot(p, 1.9, 'var(--mint)')).join('')}${dot(m.start, 3, 'var(--orange)')}</svg>`);
 }
 export const level = n => el('span', { className: 'level', role: 'img', 'aria-label': `난이도 4단계 중 ${n}` }, [1, 2, 3, 4].map(i => el('i', { className: i <= n ? 'on' : '' })));
 
@@ -65,5 +66,5 @@ export async function copy(text, done) {
   toast(done);
 }
 const SAVED = JSON.parse(localStorage.getItem('settings') ?? '{}');
-export const settings = { volume: 0.5, quality: 'medium', menu3d: true, camera: !matchMedia('(prefers-reduced-motion:reduce)').matches, ...SAVED };
+export const settings = { volume: 0.6, engine: 0.8, effects: 0.9, ambient: 0.7, voice: 1, mic: 0.62, quality: 'medium', menu3d: true, motion: true, ...SAVED };
 export const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));

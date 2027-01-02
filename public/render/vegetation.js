@@ -6,7 +6,7 @@ import { instances } from './kit.js';
 // [사진, 폭, 높이(사진 칸의 비), 게임에서의 높이 m, 땅에 묻히는 비율]
 const PLANT = {
   broadleaf: [['tree_a', 1.041, 7.2], ['tree_b', 1.265, 7.8]], cherry: [['tree_c', 1.465, 5.2], ['tree_a', 1.041, 5.6]],
-  snowpine: [['pine_a', 0.646, 7.4], ['pine_b', 0.591, 7.4]], giant: [['giant', 1.265, 20]], palm: [['palm', 0, 6.6]],
+  snowpine: [['pine_a', 0.646, 7.4], ['pine_b', 0.591, 7.4]], pine: [['pine_ag', 0.646, 8.4], ['pine_bg', 0.591, 9]], giant: [['giant', 1.265, 20]], palm: [['palm', 0, 6.6]],
   bush: [['bush', 0, 2.3]], fern: [['fern', 3.487, 0.95]], shrub: [['shrub', 1.365, 1.35]], quiver: [['quiver', 0.611, 5.2]], grass: [['grass', 0, 0.62]], drygrass: [['drygrass', 2.376, 0.72]],
 };
 const COMMON = `
@@ -24,14 +24,14 @@ export function createVegetation(mats, sunDir) {
   const { Q } = mats, sun = new THREE.Vector3(...sunDir).normalize(), made = new Map();
   const kind = ([name, aspect, height]) => {
     if (made.has(name + height)) return made.get(name + height);
-    const map = mats.tex(`veg/${name}_d.webp`, { srgb: true }), nor = Q.normals ? mats.tex(`veg/${name}_n.webp`) : null, low = name === 'grass' || name === 'drygrass' || name === 'fern', W = height * (aspect || SHAPE[name]);
+    const map = mats.tex(`veg/${name}_d.webp`, { srgb: true }), nor = Q.normals ? mats.tex(`veg/${name.replace(/g$/, name.startsWith('pine') ? '' : 'g')}_n.webp`) : null, low = name === 'grass' || name === 'drygrass' || name === 'fern', W = height * (aspect || SHAPE[name]);
     map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
     const geo = new THREE.PlaneGeometry(W, height); geo.translate(0, height / 2 - height * 0.02, 0);
     const uni = { uSun: { value: sun.clone().multiplyScalar(low ? 0 : W * 0.55) }, uBox: { value: new THREE.Vector3(W, height, 0) }, tN: { value: nor } };
     const paint = (m, depth) => { m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${COMMON}`).replace('#include <begin_vertex>', FACE)
-        .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0); gl_Position = projectionMatrix * mvPosition;')
+        .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0); gl_Position = projectionMatrix * mvPosition;' + (depth ? '' : ' if (projectionMatrix[3][3] == 0.0 && length((viewMatrix * vec4(iP + vec3(0.0, 1.0, 0.0), 1.0)).xyz) < 3.4) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);')) // 카메라가 수풀 속에 들어가면 그 그루는 그리지 않는다
         .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed + uSun * iK, 1.0);'); // 자기 판에 스스로 그늘지지 않게 해 쪽으로 옮겨서 잰다
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\nuniform sampler2D tN;`)
         .replace('#include <map_fragment>', `vec4 leaf = mix(texture2D(map, vA), texture2D(map, vB), vMix); vec2 tx = fwidth(vA) * vec2(textureSize(map, 0)); leaf.a *= 1.0 + clamp(log2(max(tx.x, tx.y)), 0.0, 4.0) * 0.28; diffuseColor *= leaf;`);

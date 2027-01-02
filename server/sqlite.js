@@ -59,6 +59,17 @@ function gameModes(db) {
     db.exec('BEGIN IMMEDIATE');
     try { db.exec(`ALTER TABLE ${t} RENAME TO ${t}_old; ${body}; INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t}_old; DROP TABLE ${t}_old;`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  if (!has('user_statistics', 'solo')) db.exec('ALTER TABLE user_statistics ADD COLUMN solo INTEGER NOT NULL DEFAULT 0');
+  // 솔로가 없던 때의 CHECK를 넓힌다. SQLite는 CHECK를 고칠 수 없어서 같은 내용의 새 표로 바꾼다 (migrations/003-solo.sql)
+  db.exec('PRAGMA foreign_keys = OFF');
+  for (const t of ['rooms', 'matches', 'map_records', 'user_statistics']) {
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t).sql; if (!sql.includes("IN ('DUO','TRIO')")) continue;
+    const extra = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(t).map(x => x.sql).join(';');
+    const body = sql.replace(/^CREATE TABLE\s+"?\w+"?/, `CREATE TABLE ${t}_new`).replace("IN ('DUO','TRIO')", "IN ('SOLO','DUO','TRIO')"), cols = db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).join(', ');
+    db.exec('BEGIN IMMEDIATE');
+    try { db.exec(`${body}; INSERT INTO ${t}_new (${cols}) SELECT ${cols} FROM ${t}; DROP TABLE ${t}; ALTER TABLE ${t}_new RENAME TO ${t}; ${extra}`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+  db.exec('PRAGMA foreign_keys = ON');
   db.exec('CREATE INDEX IF NOT EXISTS records_mode_board ON map_records(game_mode, map_id, map_rev, best_time)');
 }
 

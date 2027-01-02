@@ -99,12 +99,12 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
   async function handle(id, ws, m) {
     if (INPUT.has(m.t)) { if (!rooms.input(id, m)) stat.rejected++; return; }
     if (m.t === 'ping') { if (Number.isFinite(m.rtt) && m.rtt >= 0 && m.rtt < 1e4) { stat.rtt.push(Math.round(m.rtt)); if (stat.rtt.length > 500) stat.rtt.shift(); } return hub.send(id, { t: 'pong', c: Number(m.c) || 0 }); }
-    if (m.t === 'create') { if (rooms.of(id)) throw new UserError('이미 방에 있어요.'); queue.cancel(id); const r = await rooms.create(m, id); rooms.add(r, id, { roles: r.mode === 'practice' ? [...modeOf(r.gameMode).roles] : [] }); return rooms.sync(r); }
+    if (m.t === 'create') { if (rooms.of(id)) throw new UserError('이미 방에 있어요.'); queue.cancel(id); const r = await rooms.create(m, id); const solo = r.mode === 'practice' || r.gameMode === 'SOLO'; rooms.add(r, id, { roles: solo ? [...modeOf(r.gameMode).roles] : [] }); rooms.sync(r); if (solo && m.start === true) rooms.load(r); return; }
     if (m.t === 'join') { queue.cancel(id); return void rooms.join(id, m.code); }
     if (m.t === 'leave') return rooms.leave(id);
     if (m.t === 'queue') {
       if (m.mode !== 'coop' && m.mode !== 'versus') throw new UserError('없는 대기열이에요.');
-      const room = rooms.of(id), gameMode = room?.gameMode ?? m.gameMode ?? 'TRIO'; if (!Object.hasOwn(GAME_MODES, gameMode)) throw new UserError('없는 게임 모드예요.');
+      const room = rooms.of(id), gameMode = room?.gameMode ?? m.gameMode ?? 'TRIO'; if (!Object.hasOwn(GAME_MODES, gameMode) || gameMode === 'SOLO') throw new UserError('자동 매칭이 없는 게임 모드예요.');
       if (!room) { if (!(await queue.enqueue(queueOf(gameMode, m.mode), [{ userId: id, pref: m.pref }]))) throw new UserError('이미 찾고 있어요.'); return; }
       // 모두 준비된 협동 방은 팀째로 대전 대기열에 들어간다
       if (m.mode !== 'versus' || room.mode !== 'coop' || room.hostId !== id || !rooms.canStart(room)) throw new UserError('모두 준비한 협동 방의 방장만 팀 대전을 찾을 수 있어요.');

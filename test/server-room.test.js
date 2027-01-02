@@ -31,7 +31,7 @@ test('협동 경기: 상태 순서, 역할 검증, 정보 분리, 결과 저장'
   const rej = app.metrics().rejectedInputs; b.send({ t: 'pedal', thr: 1, brk: 0 }); c.send({ t: 'steer', v: 1 }); b.send({ t: 'boost' }); b.send({ t: 'steer', v: 'NaN' }); await sleep(80);
   assert.deepEqual([g.input.thr, g.input.steer, g.stats.boost], [0, 0, 0], '남의 역할 입력은 무시'); assert.equal(app.metrics().rejectedInputs - rej, 4);
   b.send({ t: 'steer', v: 9 }); await sleep(60); assert.equal(g.input.steer, 1); b.send({ t: 'steer', v: 0 });
-  assert.ok('x' in a.s && !('x' in b.s) && !('x' in c.s) && !('kmh' in b.s));
+  assert.ok('x' in a.s && !('x' in b.s) && 'x' in c.s && !('prog' in c.s) && !('kmh' in b.s));
   b.send({ t: 'call', i: 0 }); assert.equal((await c.wait('call')).text, '알겠어');
   nearFinish(g); c.send({ t: 'pedal', thr: 1, brk: 0 }); const r = await a.wait('result');
   assert.ok(r.official && r.teams[0].finished && r.teams[0].stats.top > 40 && r.me.personalBest && r.me.points > 0); assert.equal(r.teams[0].checkpoints, 6);

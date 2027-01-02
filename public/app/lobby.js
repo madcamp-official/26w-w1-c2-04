@@ -1,5 +1,5 @@
 // 대기실과 맵 로딩 화면
-import { S, $, el, person, avatar, ROLES, GAME_MODES, modeOf, modeName, roleInfo, TEAM, MAPS, mapOf, mapName, route, level, copy, toast, ask, txt } from './ui.js';
+import { S, $, el, person, avatar, ROLES, GAME_MODES, playable, modeOf, modeName, roleInfo, TEAM, MAPS, mapOf, mapName, route, level, copy, toast, ask, txt } from './ui.js';
 import { send } from './net.js';
 import { mapCards, LIMIT } from './menu.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
@@ -17,7 +17,7 @@ export function lobby() {
     if (!o && same) action = el('button', { 'data-seat': role, textContent: '앉기', onclick: () => send({ t: 'role', role }) });
     else if (mine) action = el('button', { className: 'ghost', textContent: '일어나기', onclick: () => send({ t: 'role', role }) });
     else if (o && same && me.roles.length) action = el('button', { className: swapFrom.includes(o.id) ? 'primary' : 'ghost', 'data-swap': role, textContent: swapFrom.includes(o.id) ? '교환 수락' : swapTo === o.id ? '요청 취소' : '바꾸기', onclick: () => send({ t: 'swap', to: o.id }) });
-    return el('li', { className: `seat ${role} ${o ? 'taken' : ''} ${mine ? 'mine' : ''}` }, el('div', { className: 'seatname' }, el('strong', { textContent: ROLES[role].name }), el('small', { textContent: roleInfo(r.gameMode, role).job })),
+    return el('li', { className: `seat ${role} ${o ? 'taken' : ''} ${mine ? 'mine' : ''}` }, el('i', { className: `part ${{ nav: 'map', pedal: 'gas' }[role] ?? 'wheel'}`, 'aria-hidden': 'true' }), el('div', { className: 'seatname' }, el('strong', { textContent: ROLES[role].name }), el('small', { textContent: roleInfo(r.gameMode, role).job })),
       o ? el('div', { className: 'who' }, person(o), el('span', { className: `tag ${o.online ? (o.ready ? 'ok' : '') : 'bad'}`, textContent: !o.online ? '연결 끊김' : o.ready ? '준비 완료' : '준비 중' }), o.id === r.hostId && el('span', { className: 'tag', textContent: '방장' }), o.voice && same && el('span', { className: `tag mic ${voiceState(o)}`, title: VOICE[voiceState(o)], textContent: '음성' })) : el('div', { className: 'who none', textContent: '비어 있음' }), action);
   };
   const team = t => {
@@ -39,7 +39,7 @@ export function lobby() {
     el('div', { className: `teams n${r.teams}` }, Array.from({ length: r.teams }, (_, t) => team(t))),
     el('section', { className: 'mapsec' }, el('h2', { textContent: '맵' }),
       host && custom ? mapCards(r.mapId, mapId => cfg({ mapId }), true) : m ? el('div', { className: 'mapone' }, el('div', { className: `map-preview photo-${m.mapId}`, role: 'img', 'aria-label': m.name }), el('div', {}, el('strong', { textContent: m.name }), el('p', {}, level(m.level), ` ${m.difficulty}, ${m.estimate}`)), route(m.mapId)) : el('p', { textContent: '무작위 트랙' }),
-      host && custom && el('div', { className: 'row' }, r.mode !== 'practice' && select('공개', [['private', '코드나 링크로만'], ['public', '공개 목록에 표시']], r.visibility, visibility => cfg({ visibility })), select('모드', [...Object.keys(GAME_MODES).flatMap(g => ['coop', 'versus'].map(k => [`${g}:${k}`, `${g} ${modeName(g, k)}`])), ['TRIO:practice', '연습']], `${r.gameMode}:${r.mode}`, v => { const [gameMode, mode] = v.split(':'); cfg({ gameMode, mode }); }), r.mode === 'versus' && select('제한 시간', LIMIT, r.timeLimit, v => cfg({ timeLimit: +v }))),
+      host && custom && el('div', { className: 'row' }, r.mode !== 'practice' && select('공개', [['private', '코드나 링크로만'], ['public', '공개 목록에 표시']], r.visibility, visibility => cfg({ visibility })), select('모드', [...Object.keys(GAME_MODES).flatMap(g => ['coop', 'versus'].filter(k => g !== 'SOLO' && playable(g, k)).map(k => [`${g}:${k}`, `${g} ${modeName(g, k)}`])), ['TRIO:practice', '연습']], `${r.gameMode}:${r.mode}`, v => { const [gameMode, mode] = v.split(':'); cfg({ gameMode, mode }); }), r.mode === 'versus' && select('제한 시간', LIMIT, r.timeLimit, v => cfg({ timeLimit: +v }))),
       !(host && custom) && r.mode === 'versus' && el('p', { textContent: `제한 시간 ${r.timeLimit / 60}분` })),
     el('footer', { className: 'bar' }, el('p', { id: 'status', textContent: status }),
       r.mode !== 'practice' && el('button', { id: 'mic2', className: micOn() ? '' : 'ghost', 'aria-pressed': String(micOn()), textContent: micOn() ? '마이크 끄기' : '마이크 켜기', onclick: toggleMic }),

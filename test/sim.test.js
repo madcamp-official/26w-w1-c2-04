@@ -34,7 +34,9 @@ test('핸들 오른쪽은 d를 증가시킨다', () => {
 test('정보 분리: 도로는 시야, 회전수·암호는 나눠 본다', () => {
   const g = racing(); g.mission = { i: 3, type: 'code', seq: [1, 2, 3, 4], n: 0, lock: 0 };
   const nav = g.view(['nav']), st = g.view(['steer']), pd = g.view(['pedal']);
-  for (const k of ['x', 'z', 'path']) assert.ok(k in nav && !(k in st) && !(k in pd), k);
+  for (const k of ['x', 'z', 'path']) assert.ok(k in nav && !(k in st), k);
+  assert.ok('x' in pd && 'z' in pd); for (const k of ['y', 'path', 'prog', 'hit', 'm']) assert.ok(!(k in pd), k); // 페달은 미니맵에 찍을 위치만 받는다
+  assert.ok(!('x' in g.view(['drive'])) && !('z' in g.view(['drive'])), 'DUO 운전자는 위치를 모른다');
   assert.ok(!('seq' in nav.m) && !nav.codeA && !('kmh' in st));
   assert.equal(st.codeA + pd.codeB, '1234'); assert.ok(!st.codeB && !pd.codeA);
 });

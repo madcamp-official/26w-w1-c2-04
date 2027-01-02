@@ -1,7 +1,19 @@
 import WebSocket from 'ws';
 import { startServer } from '../server/app.js';
+import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
 
-export const boot = () => startServer({ port: 0, dbFile: ':memory:', quiet: true });
+export const boot = async () => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) return startServer({ port: 0, databaseUrl: '', dbFile: ':memory:', quiet: true });
+  const pool = new Pool({ connectionString: url }), schema = `test_${randomUUID().replaceAll('-', '')}`;
+  await pool.query(`CREATE SCHEMA ${schema}`);
+  try {
+    const app = await startServer({ port: 0, databaseUrl: url, schema, quiet: true }), close = app.close;
+    app.close = async () => { await close(); await pool.query(`DROP SCHEMA ${schema} CASCADE`); await pool.end(); };
+    return app;
+  } catch(e) { await pool.query(`DROP SCHEMA ${schema} CASCADE`); await pool.end(); throw e; }
+};
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const until = async (fn, what = '조건', ms = 6000) => { const t = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t > ms) throw new Error(`시간 초과: ${what}`); await sleep(15); } };
 export class Client {

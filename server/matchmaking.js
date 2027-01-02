@@ -17,12 +17,12 @@ export function pack(entries, teams) {
   return null;
 }
 export class Matchmaker {
-  constructor(rooms, hub, rng = Math.random) { Object.assign(this, { rooms, hub, rng, q: { coop: [], versus: [] }, waits: { coop: [], versus: [] }, acc: 0 }); rooms.onRequeue = (room, ids) => ids.forEach(id => { const r = room.prefs?.get(id); this.enqueue(room.mode, [{ userId: id, pref: r ?? null }], true); }); }
+  constructor(rooms, hub, rng = Math.random) { Object.assign(this, { rooms, hub, rng, q: { coop: [], versus: [] }, waits: { coop: [], versus: [] }, acc: 0, pending: Promise.resolve() }); rooms.onRequeue = (room, ids) => ids.forEach(id => { const r = room.prefs?.get(id); void this.enqueue(room.mode, [{ userId: id, pref: r ?? null }], true).catch(error => { console.error('[requeue]',error.message); this.hub.send(id,{t:'queue',state:'idle',reason:'Matchmaking storage failed'}); }); }); }
   entry(userId) { for (const mode in this.q) { const e = this.q[mode].find(x => x.players.some(p => p.userId === userId)); if (e) return [mode, e]; } return null; }
-  enqueue(mode, players, front = false) {
+  async enqueue(mode, players, front = false) {
     if (!this.q[mode] || players.some(p => this.entry(p.userId) || this.rooms.of(p.userId))) return false;
     const e = { players: players.map(p => ({ userId: p.userId, pref: ROLES.includes(p.pref) ? p.pref : null })), at: Date.now(), waited: 0 };
-    front ? this.q[mode].unshift(e) : this.q[mode].push(e); this.run(mode); this.notify(mode); return true;
+    front ? this.q[mode].unshift(e) : this.q[mode].push(e); const job = this.pending.then(()=>this.run(mode)); this.pending = job.catch(()=>{}); await job; this.notify(mode); return true;
   }
   cancel(userId, reason = null) {
     const f = this.entry(userId); if (!f) return;
@@ -30,12 +30,12 @@ export class Matchmaker {
     for (const p of e.players) this.hub.send(p.userId, { t: 'queue', state: 'idle', reason: reason ?? (p.userId === userId ? null : '팀원이 매칭을 취소했어요.') });
     this.notify(mode);
   }
-  run(mode) {
+  async run(mode) {
     for (;;) {
       const bins = pack(this.q[mode], MODES[mode].teams); if (!bins) return;
       const used = new Set(bins.flat()); this.q[mode] = this.q[mode].filter(e => !used.has(e));
       for (const e of used) { this.waits[mode].push((Date.now() - e.at) / 1000); if (this.waits[mode].length > 20) this.waits[mode].shift(); }
-      const room = this.rooms.create({ mode, mapId: 'random', timeLimit: 300, origin: mode === 'versus' ? 'ranked' : 'quick' }); room.prefs = new Map();
+      const room = await this.rooms.create({ mode, mapId: 'random', timeLimit: 300, origin: mode === 'versus' ? 'ranked' : 'quick' }); room.prefs = new Map();
       bins.forEach((es, team) => { for (const p of assignRoles(es.flatMap(e => e.players), this.rng)) { room.prefs.set(p.userId, p.pref); this.rooms.add(room, p.userId, { team, roles: [p.role] }); } });
       for (const id of room.members.keys()) this.hub.send(id, { t: 'queue', state: 'matched' });
       this.rooms.sync(room); room.timer = 40; this.rooms.broadcast(room);

@@ -18,8 +18,8 @@ export function createAuth(db) {
   const tries = new Map();
   const limit = (key, max, ms) => { const now = Date.now(), t = (tries.get(key) ?? []).filter(x => x > now - ms); if (t.length >= max) throw new UserError('시도가 너무 많아요. 잠시 뒤 다시 해 주세요.', 429); t.push(now); tries.set(key, t); if (tries.size > 5000) tries.clear(); };
   const token = req => /(?:^|;\s*)sid=([\w-]{43})/.exec(req.headers.cookie ?? '')?.[1];
-  const issue = (req, res, userId) => {
-    const t = randomBytes(32).toString('base64url'); db.addSession(sha(t), userId, Date.now() + SESSION);
+  const issue = async (req, res, userId) => {
+    const t = randomBytes(32).toString('base64url'); await db.addSession(sha(t), userId, Date.now() + SESSION);
     const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
     res.setHeader('set-cookie', `${COOKIE}=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION / 1000}${secure ? '; Secure' : ''}`);
   };
@@ -33,30 +33,30 @@ export function createAuth(db) {
     return [login, pw];
   };
   return {
-    user(req) { const t = token(req), id = t && db.session(sha(t)); return id ? db.user(id) : null; },
-    guest(req, res, ip) { limit(`g${ip}`, 200, 60e3); const u = db.createGuest(`게스트${randomInt(1000, 10000)}`, randomInt(AVATARS)); issue(req, res, u.id); return u; },
+    async user(req) { const t = token(req), id = t && await db.session(sha(t)); return id ? db.user(id) : null; },
+    async guest(req, res, ip) { limit(`g${ip}`, 200, 60e3); const u = await db.createGuest(`게스트${randomInt(1000, 10000)}`, randomInt(AVATARS)); await issue(req, res, u.id); return u; },
     async register(req, res, user, body, ip) {
       limit(`r${ip}`, 20, 60e3);
       const [login, pw] = creds(body), nick = cleanNick(body.nickname ?? user.nickname);
       if (!user.guest) throw new UserError('이미 로그인되어 있어요.');
-      if (db.byLogin(login)) throw new UserError('이미 쓰고 있는 아이디예요.', 409);
-      if (db.byNickname(nick)) throw new UserError('이미 쓰고 있는 닉네임이에요.', 409);
+      if (await db.byLogin(login)) throw new UserError('이미 쓰고 있는 아이디예요.', 409);
+      if (await db.byNickname(nick)) throw new UserError('이미 쓰고 있는 닉네임이에요.', 409);
       const h = await hash(pw);
-      try { if (!db.upgrade(user.id, login, h, nick)) throw new UserError('이미 로그인되어 있어요.'); } catch (e) { if (e instanceof UserError) throw e; throw new UserError('이미 쓰고 있는 아이디나 닉네임이에요.', 409); }
+      try { if (!(await db.upgrade(user.id, login, h, nick))) throw new UserError('이미 로그인되어 있어요.'); } catch (e) { if (e instanceof UserError) throw e; throw new UserError('이미 쓰고 있는 아이디나 닉네임이에요.', 409); }
       return db.user(user.id);
     },
     async login(req, res, body, ip) {
       limit(`l${ip}`, 15, 60e3);
-      const row = db.byLogin(String(body.login ?? '').trim()), ok = await check(String(body.password ?? '').slice(0, 100), row?.pass ?? DUMMY);
+      const row = await db.byLogin(String(body.login ?? '').trim()), ok = await check(String(body.password ?? '').slice(0, 100), row?.pass ?? DUMMY);
       if (!row || !ok) throw new UserError('아이디 또는 비밀번호가 맞지 않아요.', 401);
-      const old = token(req); if (old) db.dropSession(sha(old));
-      issue(req, res, row.id); return db.user(row.id);
+      const old = token(req); if (old) await db.dropSession(sha(old));
+      await issue(req, res, row.id); return db.user(row.id);
     },
-    logout(req, res) { const t = token(req); if (t) db.dropSession(sha(t)); res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); },
-    profile(user, body) {
-      const nick = body.nickname === undefined ? user.nickname : cleanNick(body.nickname), other = db.byNickname(nick);
+    async logout(req, res) { const t = token(req); if (t) await db.dropSession(sha(t)); res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); },
+    async profile(user, body) {
+      const nick = body.nickname === undefined ? user.nickname : cleanNick(body.nickname), other = await db.byNickname(nick);
       if (!user.guest && other && other.id !== user.id) throw new UserError('이미 쓰고 있는 닉네임이에요.', 409);
-      db.setProfile(user.id, nick, body.avatar === undefined ? user.avatar : cleanAvatar(body.avatar)); return db.user(user.id);
+      await db.setProfile(user.id, nick, body.avatar === undefined ? user.avatar : cleanAvatar(body.avatar)); return db.user(user.id);
     },
   };
 }

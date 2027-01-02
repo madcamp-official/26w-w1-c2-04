@@ -9,7 +9,7 @@ import { siteHeader, siteFooter } from './app/home.js';
 import { initAudio } from './audio.js';
 import { applySound } from './app/mixer.js';
 import { bgm } from './bgm.js';
-import { onRtc, onVoice, syncVoice } from './app/voice.js';
+import { onVoice, syncVoice } from './app/voice.js';
 
 const LOBBY = ['ROOM_LOBBY', 'ROLE_SELECTION', 'READY'], LIVE = ['COUNTDOWN', 'PLAYING', 'FINISHED'];
 let shownKey = '', args = [];
@@ -65,7 +65,7 @@ function load(d) {
 }
 const on = net.on = {
   hello(d) {
-    S.user = { ...S.user, ...d.user }; S.ice = d.ice; $('lost').hidden = true;
+    S.user = { ...S.user, ...d.user }; $('lost').hidden = true;
     if (!d.inRoom && S.room) { S.room = null; race.stop(); S.screen = 'home'; url(); toast('방이 닫혀서 메인 화면으로 왔어요.'); }
     S.queue = null; if (S.user.guest && !localStorage.getItem('named') && !d.inRoom) { url(); S.screen = 'welcome'; return route(true); }
     const code = S.pendingJoin; S.pendingJoin = null;
@@ -77,12 +77,12 @@ const on = net.on = {
   left(d) { S.room = null; syncVoice(); url(); race.stop(); if (!S.resultOpen) S.screen = 'home'; if (d.notice) toast(d.notice, 3500); route(true); },
   queue(d) { if (d.state === 'waiting') { S.queue = d; S.resultOpen = false; } else { S.queue = null; if (d.state === 'idle') S.screen = 'home'; if (d.reason) toast(d.reason, 4000); } if (d.state !== 'matched') route(true); },
   load, start(d) { S.resultOpen = false; race.start(d); route(); }, resume(d) { race.start(d, true); route(); },
-  s: race.snap, call: race.heard, rtc: onRtc,
+  s: race.snap, call: race.heard,
   result(d) { race.stop(); S.result = d; S.resultOpen = true; S.screen = 'result'; route(true); },
   stale() { lost('새 버전이 나왔어요', '서버의 맵이 바뀌었어요. 새로고침하면 그대로 이어져요.', '새로고침', () => location.reload()); },
   replaced() { race.stop(); lost('다른 창에서 접속했어요', '한 계정은 한 창에서만 달릴 수 있어요.', '이 창에서 계속하기', () => { $('lost').hidden = true; connect(); }); },
 };
 function lost(title, text, label, fn) { txt($('lostTitle'), title); txt($('lostText'), text); $('lostBtn').hidden = !label; if (label) { txt($('lostBtn'), label); $('lostBtn').onclick = fn; } $('lost').hidden = false; }
 onVoice(() => { race.crew(); if (document.body.dataset.screen === 'lobby') route(true); });
-net.status = ok => { if (ok) $('lost').hidden = true; else lost('연결이 끊겼어요', '다시 연결하고 있어요. 경기 중이었다면 이어서 달릴 수 있어요.'); };
+net.status = ok => { if (!ok) syncVoice(); if (ok) $('lost').hidden = true; else lost('연결이 끊겼어요', '다시 연결하고 있어요. 경기 중이었다면 이어서 달릴 수 있어요.'); };
 connect();

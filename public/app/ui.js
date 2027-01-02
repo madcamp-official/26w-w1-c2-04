@@ -68,6 +68,6 @@ export async function copy(text, done) {
   toast(done);
 }
 const SAVED = JSON.parse(localStorage.getItem('settings') ?? '{}');
-export const settings = { volume: 0.6, engine: 0.8, effects: 0.9, ambient: 0.7, voice: 1, mic: 0.62, quality: 'medium', menu3d: true, motion: true, ...SAVED,
+export const settings = { volume: 0.6, engine: 0.8, effects: 0.9, ambient: 0.7, voice: 1, mic: 0.62, listen: false, ptt: false, quality: 'medium', menu3d: true, motion: true, ...SAVED,
   bgmVolume: Number.isFinite(SAVED.bgmVolume) ? Math.max(0, Math.min(1, SAVED.bgmVolume)) : 0.25, bgmMuted: SAVED.bgmMuted === true };
 export const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));

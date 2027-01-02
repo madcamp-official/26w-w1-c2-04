@@ -22,7 +22,7 @@
 | `README.md` | PostgreSQL/음성 문서 연결, KCLOUD 접근 안내 |
 | `MIGRATION.md` | 로컬 PostgreSQL 실행 파일 분리 및 정상 종료 백업 위치 기록. DB 스키마 변경 없음 |
 
-기존 UI, CSS, 그래픽, `public/app/*`, 게임 루프, 차량 동기화, DB 스키마·마이그레이션은 수정하지 않았다. **제품 화면에는 아직 연결하지 않았다.** 아래 API를 UI 담당자가 버튼과 기존 네트워크 핸들러에 연결해야 한다. 시험 페이지는 `public/`에 배포되지 않으며 Playwright가 시험 중에만 제공한다.
+기존 UI, CSS, 그래픽, `public/app/*`, 게임 루프, 차량 동기화, DB 스키마·마이그레이션은 수정하지 않았다. **이후 `public/app/voice.js`가 이 API를 게임 화면(마이크 단추, 팀 음성 듣기, 소리 조절판)에 연결했다.** 이전에 게임 소켓으로 주고받던 `rtc` 이벤트는 없앴다. 시험 페이지는 `public/`에 배포되지 않으며 Playwright가 시험 중에만 제공한다.
 
 ## UI 연동
 
@@ -72,6 +72,8 @@ muteSpeakerButton.onclick = () => voice.setSpeakerMuted(!voice.speakerMuted);
 | `setMicMuted(boolean)` | 마이크 송신 제어. 캡처 없이 해제하면 오류 |
 | `setPushToTalk(boolean)` | 켜면 V를 누르는 동안만 송신. 마이크 음소거 해제도 필요 |
 | `setSpeakerMuted(boolean)` | 팀원 음성 전체 출력 음소거 |
+| `setSpeakerVolume(volume)` | 0~1. 팀원 음성 전체 크기 |
+| `setMicVolume(volume)` | 0~2. 보내는 마이크 크기 |
 | `setPeerMuted(id, boolean)` | 해당 팀원 출력만 음소거 |
 | `setPeerVolume(id, volume)` | 0~2. 기본 1, 1 초과는 클리핑에 주의 |
 | `resumeAudio()` | 사용자 동작에서 출력 재개 |
@@ -153,7 +155,7 @@ VM의 비공개 `.env`에서 기존 `DATABASE_URL`을 유지하고 다음 값을
 ```dotenv
 PORT=8000
 APP_BIND=127.0.0.1
-VOICE_STUN_URLS=
+VOICE_STUN_URLS=stun:stun.l.google.com:19302
 VOICE_TURN_URLS=
 TURN_SHARED_SECRET=
 VOICE_TURN_TTL=600
@@ -217,7 +219,7 @@ TCP head-of-line blocking과 서버 송수신 대역폭 증가, 암호화가 브
 
 ## 선택적 TURN 지원
 
-KCLOUD 기본값 `iceServers: []`이며 coturn을 실행하거나 기다리지 않는다. 미디어 실패가 게임 진행을 막지 않는다. `compose.turn.optional.yaml`은 **현재 KCLOUD 방화벽과 호환되지 않아 사용하지 않는** 별도 예시다. 3478/5349 및 relay UDP 범위를 필요로 하므로 KCLOUD 배포 명령에 합치지 않는다. 외부 유료 TURN도 사용하지 않는다.
+`VOICE_STUN_URLS`를 정하지 않으면 공개 STUN(`stun:stun.l.google.com:19302`)만 쓰고, 빈 값으로 두면 `iceServers: []`다. coturn을 실행하거나 기다리지 않는다. 미디어 실패가 게임 진행을 막지 않는다. `compose.turn.optional.yaml`은 **현재 KCLOUD 방화벽과 호환되지 않아 사용하지 않는** 별도 예시다. 3478/5349 및 relay UDP 범위를 필요로 하므로 KCLOUD 배포 명령에 합치지 않는다. 외부 유료 TURN도 사용하지 않는다.
 
 향후 별도로 승인된 환경에서 TURN_URL/공유 비밀을 설정하면 인증된 참가자에게만 HMAC-SHA1 coturn REST 인증 정보를 발급한다. 사용자·참가 session·만료가 username에 포함되고 기본 TTL 600초(60~3600), 만료 전 갱신한다. 공유 비밀은 브라우저로 보내지 않는다. TURN TLS는 별도 인증서가 있어야 한다. 구성 예시는 private/link-local/loopback relay 대상 거부와 사용자/전체 할당량 제한을 포함한다. 이 선택적 컨테이너와 실제 TURN relay는 실행 검증하지 않았다.
 

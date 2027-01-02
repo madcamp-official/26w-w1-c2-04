@@ -6,6 +6,6 @@ services:
   app:
     environment:
       TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
-      VOICE_STUN_URLS: ${VOICE_STUN_URLS:-}
+      VOICE_STUN_URLS: ${VOICE_STUN_URLS-stun:stun.l.google.com:19302}
       VOICE_TURN_URLS: ${VOICE_TURN_URLS:-}
       VOICE_TURN_TTL: ${VOICE_TURN_TTL:-600}

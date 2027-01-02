@@ -6,7 +6,7 @@ import { createBooth } from '../booth.js';
 import { toggleMic, micOn, voiceState, VOICE } from './voice.js';
 import { ambience, engine, fx, hush, rolling } from '../audio.js';
 import { bgm } from '../bgm.js';
-import { mixer } from './mixer.js';
+import { mixer, voiceBox } from './mixer.js';
 import * as effects from './effects.js';
 import { blockersOf } from '/shared/missions.js';
 import { DAMAGE } from '/shared/events.js';
@@ -69,12 +69,13 @@ function buildLine(vs) {
   $('line').replaceChildren(...track.checkpoints.map(c => { const i = el('i', { className: 'cp' }); i.style.left = `${(c.s - a) / L * 100}%`; return i; }), ...(vs ? [el('b', { className: `car t${1 - info.team}`, id: 'rivalCar' })] : []), el('b', { className: `car ${vs ? `t${info.team}` : 'own'}`, id: 'myCar' }));
 }
 /** 접속한 팀원과 빈 역할 */
-let offNames = '';
+let offNames = '', voiceKey = '';
 export function crew() {
   if (!info || !S.room) return;
   const crewmates = S.room.members.filter(m => S.room.teams === 1 || m.team === info.team);
   $('crew').replaceChildren(...crewmates.filter(m => m.id !== S.user.id).map(m => el('span', { className: `mate ${m.online ? '' : 'off'}`, title: m.nickname }, avatar(m.avatar), el('b', { textContent: m.nickname }), el('small', { textContent: !m.online ? '끊김' : m.roles.map(r => ROLES[r].name).join(', ') }), el('i', { className: `mic ${voiceState(m)}`, 'data-mic': m.id, role: 'img', 'aria-label': VOICE[voiceState(m)], title: VOICE[voiceState(m)] }))));
-  $('mic').classList.toggle('on', micOn()); $('mic').setAttribute('aria-pressed', String(micOn())); txt($('mic').firstChild, micOn() ? '마이크 켜짐 ' : '마이크 꺼짐 ');
+  const ids = crewmates.map(m => `${m.id}${m.nickname}`).join() + settings.listen + settings.ptt; if (ids !== voiceKey) { voiceKey = ids; $('voicebox').replaceChildren(voiceBox()); }
+  $('mic').classList.toggle('on', micOn()); $('mic').setAttribute('aria-pressed', String(micOn())); txt($('mic').firstChild, !micOn() ? '마이크 꺼짐 ' : settings.ptt ? '누르고 말하기 ' : '마이크 켜짐 ');
   const off = crewmates.filter(m => !m.online).map(m => m.nickname).join(', ');
   if (off && off !== offNames) toast(`${off} 님의 연결이 끊겼어요. 돌아오기를 기다려요.`, 3500); offNames = off;
   const held = crewmates.flatMap(m => m.roles); spare = team().roles.filter(r => !held.includes(r));
@@ -272,7 +273,7 @@ addEventListener('keydown', e => {
   down.add(c);
   if ($('game').classList.contains('cine')) return;
   if (c === 'KeyM') return mute();
-  if (c === 'KeyV') return $('mic').click();
+  if (c === 'KeyV') { if (!settings.ptt || !micOn()) $('mic').click(); return; } // 눌러서 말하기는 voice/client.js가 받는다
   if (has('drive') && /^Shift/.test(c)) return send({ t: 'boost' });
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(c)?.[1], m = has('nav') ? last?.m : null;
   if (digit && !(m && ['memory', 'code', 'quiz', 'wires', 'whack'].includes(m.type))) { $('calls').children[digit - 1]?.click(); return; }
@@ -303,7 +304,7 @@ $('mic').onclick = e => { toggleMic(); e.currentTarget.blur(); };
 $('resetBtn').onclick = e => { send({ t: 'reset' }); e.currentTarget.blur(); };
 $('camBtn').onclick = e => { scene?.toggleCam(); e.currentTarget.blur(); };
 function mute() { $('mute').click(); }
-$('mixbox').replaceChildren(mixer({ mute: true })); $('sound').onclick = e => { $('mixbox').hidden = !$('mixbox').hidden; $('sound').setAttribute('aria-expanded', String(!$('mixbox').hidden)); e.currentTarget.blur(); };
+$('mixbox').replaceChildren(mixer({ mute: true }), el('div', { id: 'voicebox' })); $('sound').onclick = e => { $('mixbox').hidden = !$('mixbox').hidden; $('sound').setAttribute('aria-expanded', String(!$('mixbox').hidden)); e.currentTarget.blur(); };
 addEventListener('pointerdown', e => { if (!$('mixbox').hidden && !e.target.closest('#mixbox,#sound')) { $('mixbox').hidden = true; $('sound').setAttribute('aria-expanded', 'false'); } });
 // 화면을 끌면 시점이 돌고, 휠로 거리를 바꾼다. 두 번 누르면 처음 시점으로 돌아온다
 for (const box of [$('canvas'), $('boothCanvas')]) {

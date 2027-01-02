@@ -14,8 +14,6 @@ import { Matchmaker } from './matchmaking.js';
 import { createApi, sameOrigin } from './api.js';
 import { GAME_MODES, modeOf, queueOf } from '../shared/modes.js';
 
-// 음성 채팅이 서로의 주소를 찾을 때 쓰는 STUN 서버. 마이크를 켠 사람만 접속한다. ICE_SERVERS='[]'로 끌 수 있다
-const ICE = (() => { try { return JSON.parse(process.env.ICE_SERVERS ?? '') } catch { return [{ urls: 'stun:stun.l.google.com:19302' }]; } })();
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.mp3': 'audio/mpeg', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
@@ -75,7 +73,7 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
   });
 
   voice = createVoiceServer({server, authenticate: req=>auth.user(req), rooms, online: id=>socks.has(id), profile:name});
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 12288 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   server.on('upgrade', async (req, sock, head) => {
     if(new URL(req.url,'http://local').pathname==='/voice') return;
     try {
@@ -93,12 +91,12 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
     ws.on('message', raw => {
       const now = Date.now(); budget = Math.min(120, budget + (now - at) * 0.1); at = now; if (--budget < 0) { stat.rejected++; return; }
       let m; try { m = JSON.parse(raw); } catch { return; } if (!m || typeof m !== 'object' || ws.replaced) return;
-      if (raw.length > 1024 && m.t !== 'rtc') { stat.rejected++; return; } // 긴 메시지는 음성 연결 정보뿐이다
+      if (raw.length > 1024) { stat.rejected++; return; }
       const execute = async () => { if(ws.replaced || socks.get(id)!==ws || ws.readyState!==1) return; try { await handle(id, ws, m); } catch(e) { if(e instanceof UserError) hub.send(id,{t:'error',msg:e.message}); else { console.error('[ws]',m.t,e); hub.send(id,{t:'error',msg:'Database operation failed'}); } } };
       if(INPUT.has(m.t) || m.t==='ping') void execute(); else controls=controls.then(execute);
     });
     ws.on('close', () => { if (ws.replaced || socks.get(id) !== ws) return; socks.delete(id); queue.cancel(id); rooms.offline(id); });
-    hub.send(id, { t: 'hello', user: name(id), now: Date.now(), ice: ICE, inRoom: !!rooms.of(id) }); rooms.resume(id);
+    hub.send(id, { t: 'hello', user: name(id), now: Date.now(), inRoom: !!rooms.of(id) }); rooms.resume(id);
   }
   async function handle(id, ws, m) {
     if (INPUT.has(m.t)) { if (!rooms.input(id, m)) stat.rejected++; return; }

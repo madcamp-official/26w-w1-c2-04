@@ -4,6 +4,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 const SIGNALS = new Set(['voice:offer','voice:answer','voice:ice-candidate']);
 const STATES = new Set(['new','connecting','connected','disconnected','failed','closed']);
 const list = value => (value || '').split(',').map(v=>v.trim()).filter(Boolean);
+// 서로의 주소를 찾을 때 쓰는 STUN 서버. 듣기나 마이크를 켠 사람만 접속한다. VOICE_STUN_URLS를 빈 값으로 두면 끈다.
+const DEFAULT_STUN = 'stun:stun.l.google.com:19302';
 export function iceConfiguration(id, session, env = process.env, now = Date.now()) {
   const ttl = Math.floor(Math.max(60,Math.min(3600,Number(env.VOICE_TURN_TTL)||600)));
   const iceServers = [], stun = list(env.VOICE_STUN_URLS).filter(v=>/^stuns?:[^\s]+$/.test(v));
@@ -17,7 +19,7 @@ export function iceConfiguration(id, session, env = process.env, now = Date.now(
   return {iceServers,expiresAt:expiresAt*1000,turnConfigured:!!(turn.length&&env.TURN_SHARED_SECRET)};
 }
 
-export function createVoiceServer({ server, authenticate, rooms, online, profile, env = process.env }) {
+export function createVoiceServer({ server, authenticate, rooms, online, profile, env = { ...process.env, VOICE_STUN_URLS: process.env.VOICE_STUN_URLS ?? DEFAULT_STUN } }) {
   const wss=new WebSocketServer({noServer:true,maxPayload:32768,perMessageDeflate:false});
   const sockets=new Map(), members=new Map(), budgets=new Map(); let reconcilePending=false;
   const consume=(id,cost)=>{

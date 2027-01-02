@@ -140,10 +140,6 @@ export class RoomManager {
       }
       // 음성 채팅: 켜고 끄는 상태만 방에 알리고, 연결 정보는 같은 팀에게만 전달한다
       case 'voice': { const on = !!msg.on; if (me.voice === on) return; me.voice = on; return this.broadcast(room); }
-      case 'rtc': {
-        const o = room.members.get(msg.to); if (!o || o === me || o.team !== me.team || !me.voice || !o.voice || !o.online) return;
-        if (!msg.data || typeof msg.data !== 'object') return; this.hub.send(o.userId, { t: 'rtc', from: userId, data: msg.data }); return;
-      }
       case 'again': if (room.state !== 'RESULT') return; this.toLobby(room, null); if (msg.ready && me.roles.length) me.ready = true; if (msg.ready && room.gameMode === 'SOLO') { this.sync(room); return this.load(room); } break;
       case 'cover': if (!LIVE.has(room.state) || !room.match.cover(userId, msg.role)) fail('지금은 그 역할을 맡을 수 없어요.'); this.hub.send(userId, { t: 'resume', ...this.startInfo(room, userId) }); break;
       case 'call': { const f = room.match?.find(userId); if (!f || !LIVE.has(room.state)) return; const r = f.player.roles.find(x => CALLS[x]?.[msg.i]); const text = msg.i === 'code' ? this.codeCall(f) : r && CALLS[r][msg.i]; if (!text || (f.player.callAt ?? 0) > Date.now() - 350) return; f.player.callAt = Date.now(); for (const p of f.team.players) this.hub.send(p.userId, { t: 'call', from: userId, role: f.player.roles[0], text }); return; }

@@ -5,6 +5,8 @@ import { Geo, Surf, LOWPOLY, hash, rng, label } from './kit.js';
 import { animal } from './wildlife.js';
 
 const ease = p => p * p * (3 - 2 * p);
+/** 하나 맞힐 때마다 더미가 덜컹거린다. 다 풀기 전에는 길이 막혀 있으므로 하나라도 먼저 치우지 않는다 (틈이 보이면 지나갈 수 있는 줄 안다) */
+function stir(u, m, t, i) { const n = m?.n ?? 0; if (n > (u.n ?? 0)) u.at = t; u.n = n; const k = t - (u.at ?? -9); return k < 0.6 ? Math.sin(k * 42 + i) * 0.09 * (1 - k / 0.6) : 0; }
 /** 그늘진 쪽도 무늬가 보이게 스스로 조금 밝힌다 */
 const lit = (mats, m, k = 0.5) => { const c = mats.keep(m.clone()); c.emissive.set('#ffffff'); c.emissiveMap = c.map; c.emissiveIntensity = k; return c; };
 const glow = (mats, color, k = 1) => mats.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: k <= 1 }));
@@ -14,7 +16,7 @@ const place = (mats, parent, name, size, { tint, x = 0, y = 0, z = 0, ry = 0, rx
 
 const HERD = { geese: ['goose', 1.35, 1.5, 2], lizards: ['komodo', 1, 2.5, 4], goats: ['goat', 1.05, 1.9, 4], monkeys: ['macaque', 1.25, 1.6, 2] };
 const PILE = {
-  robots: { list: [['robot', 1.35]], n: 1.25, y: 0 }, logs: { list: [['dead_tree_trunk', 6.2]], n: 0.7, y: 0.15 },
+  robots: { list: [['robot', 1.35]], n: 1.25, y: 0 }, logs: { list: [['dead_tree_trunk', 6.2]], n: 1.7, y: 0.15 },
   scrap: { list: [['parked', 4.1, '#8d5233'], ['old_tyre', 1], ['barrel_stove', 1.25], ['old_tyre', 1.1]], n: 1.2, y: 0 },
 };
 
@@ -34,11 +36,11 @@ export const BLOCKERS = {
   arrows(g, { skin, wall, mats }) {
     const r = rng(17), all = [], K = PILE[skin], n = Math.ceil(wall * (K?.n ?? 1.5));
     for (let i = 0; i < n; i++) {
-      const o = new THREE.Group(), s = 0.85 + r() * 0.4; o.position.set(-wall + 1.2 + i * (wall * 2 - 2.4) / (n - 1), K?.y ?? 0, r() * 2.2); o.userData = { p: o.position.clone(), a: r() * 2 - 1, ry: skin === 'logs' ? 1.57 + (r() - 0.5) * 0.9 : r() * 6.28 }; o.rotation.y = o.userData.ry; g.add(o); all.push(o);
-      if (K) { const [name, size, tint] = K.list[i % K.list.length]; place(mats, o, name, size * s, { tint, rx: skin === 'robots' && i % 3 === 0 ? 1.45 : skin === 'scrap' && i % 4 === 1 ? 1.57 : 0, y: skin === 'logs' ? i % 2 * 0.75 : skin === 'robots' && i % 3 === 0 ? 0.4 : 0 }); }
+      const o = new THREE.Group(), s = 0.85 + r() * 0.4; const lay = skin === 'logs' ? Math.floor(i / (n / 3)) : 0, row = Math.ceil(n / 3); o.position.set(lay || skin === 'logs' ? -wall + 1.6 + (i - lay * row) * (wall * 2 - 3.2) / (row - 1) + lay % 2 * 0.9 : -wall + 1.2 + i * (wall * 2 - 2.4) / (n - 1), (K?.y ?? 0) + lay * 0.62, skin === 'logs' ? lay * 0.5 + r() * 0.5 : r() * 2.2); o.userData = { p: o.position.clone(), a: r() * 2 - 1, ry: skin === 'logs' ? (r() - 0.5) * 0.35 : r() * 6.28 }; o.rotation.y = o.userData.ry; g.add(o); all.push(o);
+      if (K) { const [name, size, tint] = K.list[i % K.list.length]; place(mats, o, name, size * s, { tint, rx: skin === 'robots' && i % 3 === 0 ? 1.45 : skin === 'scrap' && i % 4 === 1 ? 1.57 : 0, y: skin === 'robots' && i % 3 === 0 ? 0.4 : 0 }); }
       else { const q = 1.3 + r() * 1.1; mesh(o, new Geo().rock(q * 1.1, '#ffffff', 0, q * 0.55, 0, [1.15, 0.85, 1]).rock(q * 0.5, '#eef4f8', q * 0.9, 0.3, 0.5).build({ smooth: 1.2 }), mats.pbr('snow', { size: 3 })); if (i % 3 === 0) mesh(o, new Geo().cyl(0.14, 0.22, 4.5, '#cdb9a2', 0.3, q, 0, [0.4, 0, 1.1], 10), mats.pbr('bark', { size: 1.5 })); } // 눈사태: 눈덩이와 부러진 나무
     }
-    return (p, t, m) => all.forEach((o, i) => { const u = o.userData, done = m ? i / all.length < m.n / m.seq.length : false; u.q = p > 0 ? p : Math.max(0, Math.min(0.55, (u.q ?? 0) + (done ? 0.03 : -0.04))); const q = u.q, s = Math.sign(u.p.x + 0.01); o.visible = p < 1; o.position.set(u.p.x + s * q * (wall + 7), u.p.y + Math.sin(Math.min(1, q) * Math.PI) * 2.6, u.p.z + u.a * q * 6); o.rotation.set(q * 3 * u.a, u.ry + q * 2, q * -s * 2.6); });
+    return (p, t, m) => all.forEach((o, i) => { const u = o.userData, q = p, shake = stir(u, m, t, i), s = Math.sign(u.p.x + 0.01); o.visible = p < 1; o.position.set(u.p.x + s * q * (wall + 7), u.p.y + Math.sin(Math.min(1, q) * Math.PI) * 2.6, u.p.z + u.a * q * 6); o.rotation.set(q * 3 * u.a + shake * 0.5, u.ry + q * 2, q * -s * 2.6 + shake); });
   },
   /** 타이밍 */
   timing(g, o) { return { gate: parkingGate, portcullis, spikes }[o.skin](g, o); },
@@ -87,7 +89,7 @@ export const BLOCKERS = {
       const bark = mats.pbr('bark', { size: 1.2, color: '#8e9a6a' }), leaf = leaves(mats);
       for (let i = 0; i < cols; i++) { const o = new THREE.Group(), x = -wall + 0.7 + i * (wall * 2 - 1.4) / (cols - 1); o.position.set(x, 0, (r() - 0.5) * 1.2); const f = new Geo(), L = new Geo(); for (let k = 0; k < 3; k++) { let px = (r() - 0.5) * 1.4, pz = (r() - 0.5) * 0.5; for (let y = 0; y < 7; y += 0.7) { const nx = px + (r() - 0.5) * 0.7, nz = pz + (r() - 0.5) * 0.35; rod(f, [px, y, pz], [nx, y + 0.76, nz], 0.07 + r() * 0.07, '#d8cfae'); for (let q = 0; q < 3; q++) blade(L, nx + (r() - 0.5) * 0.5, y + r() * 0.7, nz + (r() - 0.5) * 0.5, 0.28 + r() * 0.3, r, ['#3f7a35', '#5c9a3e', '#2f5f2c', '#7aa84a'][Math.floor(r() * 4)]); px = nx; pz = nz; } } mesh(o, f, bark); mesh(o, L.build(), leaf); g.add(o); all.push(o); }
     }
-    return (p, t, m) => { const n = m ? m.n / m.goal : 0; all.forEach((o, i) => { const u = o.userData, want = p > 0 || (i * 0.618 % 1) < n * 0.8 ? 1 : 0; u.q = Math.max(0, Math.min(1, (u.q ?? 0) + (want ? 0.03 : -0.05))); if (p === 0 && !m && !want) u.q = 0; const q = Math.max(u.q, p); u.y ??= o.position.y; u.z ??= o.position.z; if (ice) { o.position.y = u.y - q * q * (u.y + 2.6); o.rotation.x = -q * 1.3; o.position.z = u.z - q * 1.6; } else { o.position.y = u.y + q * q * 9; o.rotation.z = Math.sin(t * 1.4 + i) * 0.025; } o.visible = q < 1; }); };
+    return (p, t, m) => { all.forEach((o, i) => { const u = o.userData, q = Math.min(1, p * (1 + (i * 0.618 % 1) * 0.6)), shake = stir(u, m, t, i); u.y ??= o.position.y; u.z ??= o.position.z; if (ice) { o.position.y = u.y - q * q * (u.y + 2.6); o.rotation.x = -q * 1.3 + shake * 0.6; o.position.z = u.z - q * 1.6; } else { o.position.y = u.y + q * q * 9; o.rotation.z = Math.sin(t * 1.4 + i) * 0.025 + shake; } o.visible = q < 1; }); };
   },
   /** 균형: 눈에 빠진 설상차를 견인줄로 끌어낸다 */
   balance(g, { wall, mats }) {

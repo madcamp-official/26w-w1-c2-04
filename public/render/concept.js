@@ -5,6 +5,8 @@ import { softParticle } from './materials.js';
 
 const ROOT = new URL('..', import.meta.url).pathname, gltf = new GLTFLoader();
 export const AXLE = { x: 0.983, r: 0.384, front: 1.486, rear: -1.314 }, MID = (AXLE.front + AXLE.rear) / 2;
+/** 부스터 불꽃과 게이지의 형광색. 대전 상대는 분홍 */
+export const NEON = { own: '#00f5ff', rival: '#ff2bd6' };
 /** 맵마다 다른 도색, 차고, 흙먼지 */
 const TRIM = {
   sedan: { color: '#dfe3e6', second: '#17191c', lift: 0, dirt: 0.0, dust: '#8d8878', rough: 0.22 },
@@ -75,7 +77,7 @@ export function createPaint(type, color, { quality = 'high', accent = '#b8400f',
 }
 
 /** 맵 안에서 달리는 차. 모델을 받기 전에는 비어 있고, 다 받으면 그 자리에서 나타난다. 로컬 +z가 앞, +x가 왼쪽 */
-export function buildCar(type, color, { ghost = false, quality = 'high' } = {}) {
+export function buildCar(type, color, { ghost = false, quality = 'high', flame = NEON.own } = {}) {
   const g = new THREE.Group(), sway = new THREE.Group(), paint = createPaint(type, color ?? trimOf(type).color, { quality, ghost }), { T } = paint, r = AXLE.r * (T.lamps ? 1.09 : 1);
   const own = m => { if (ghost) Object.assign(m, { transparent: true, opacity: 0.25, depthWrite: false }); return m; };
   g.add(sway); sway.visible = false;
@@ -97,14 +99,19 @@ export function buildCar(type, color, { ghost = false, quality = 'high' } = {}) 
   if (!ghost) {
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3, 5.4), new THREE.MeshBasicMaterial({ color: '#000000', map: softParticle(), transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -24 }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.renderOrder = 2; g.add(shadow);
-    car.flames = flames = exhaust(0.42 + T.lift, -1.95 - MID); g.add(flames);
+    car.flames = flames = exhaust(0.42 + T.lift, -1.95 - MID, flame); g.add(flames);
   }
   return car;
 }
-/** 부스터 불꽃 */
-export function exhaust(y, z) {
-  const fl = new THREE.MeshBasicMaterial({ color: '#5cc8ff', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }), cone = new THREE.ConeGeometry(0.13, 1.8, 14, 1, true); cone.rotateX(-Math.PI / 2); cone.translate(0, 0, -0.9);
-  const f = new THREE.Group(), glow = new THREE.SpriteMaterial({ map: softParticle(), color: '#8fdcff', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-  for (const s of [-1, 1]) { const m = new THREE.Mesh(cone, fl), q = new THREE.Sprite(glow); m.position.set(s * 0.45, y, z); q.scale.setScalar(0.9); q.position.set(s * 0.45, y, z - 0.25); f.add(m, q); }
+/** 부스터 불꽃: 가운데는 거의 흰색, 바깥으로 갈수록 형광색이 번진다. 톤매핑과 안개를 거치지 않아 어느 맵에서도 같은 색이다 */
+export function exhaust(y, z, color = NEON.own) {
+  const neon = new THREE.Color(color), cone = new THREE.CylinderGeometry(0.14, 0.02, 1.25, 20, 6, true).rotateX(-Math.PI / 2).translate(0, 0, -0.625);
+  // rgb는 더하고 알파만큼 뒤를 가린다. 눈밭처럼 밝은 배경에서도 색이 날아가지 않는다
+  const fire = new THREE.ShaderMaterial({ uniforms: { uC: { value: neon } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: 'varying float vK, vE; void main() { vK = clamp(-position.z / 1.25, 0.0, 1.0); vec4 p = modelViewMatrix * vec4(position, 1.0); vE = abs(dot(normalize(normalMatrix * normal), normalize(-p.xyz))); gl_Position = projectionMatrix * p; }',
+    fragmentShader: 'uniform vec3 uC; varying float vK, vE; void main() { float core = smoothstep(0.35, 0.95, vE) * (1.0 - smoothstep(0.1, 0.75, vK)), a = pow(max(1.0 - vK, 0.0001), 1.5) * smoothstep(0.05, 0.85, vE); gl_FragColor = vec4(mix(uC, vec3(1.0), core * 0.9) * min(1.0, a * 1.5), a * 0.7);\n#include <colorspace_fragment>\n}' });
+  const halo = new THREE.SpriteMaterial({ map: softParticle(), color: neon, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false, fog: false }), bloom = new THREE.SpriteMaterial({ map: softParticle(), color: neon, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), heart = new THREE.SpriteMaterial({ map: softParticle(), color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false, fog: false });
+  const f = new THREE.Group();
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(cone, fire), q = new THREE.Sprite(halo), h = new THREE.Sprite(heart), o = new THREE.Sprite(bloom); m.position.set(s * 0.45, y, z); q.scale.setScalar(0.8); q.position.set(s * 0.45, y, z - 0.25); o.scale.setScalar(0.95); o.position.copy(q.position); o.renderOrder = 8; h.scale.setScalar(0.42); h.position.set(s * 0.45, y, z - 0.12); m.renderOrder = 9; q.renderOrder = 8; h.renderOrder = 10; f.add(q, o, m, h); }
   f.visible = false; return f;
 }

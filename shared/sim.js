@@ -5,14 +5,16 @@ export const GEARS = {
   1: { max: 14, acc: 10.5 }, 2: { max: 24, acc: 8.2 }, 3: { max: 36, acc: 6.4 },
   4: { max: 50, acc: 5.2 }, 5: { max: 66, acc: 4.6 },
 };
-const TURN_RATE = 17, YAW = 0.26, GRIP = 1.14, BRAKE = 1.3; // 핸들이 따라오는 속도, 저속 회전율, 높아진 속도에 맞춘 접지와 제동
+const TURN_RATE = 17, CALM = 30, YAW = 0.3, GRIP = 1.14, BRAKE = 1.3; // 핸들이 따라오는 속도, 이 속도(m/s)를 넘으면 차분해지는 정도, 저속 회전율, 높아진 속도에 맞춘 접지와 제동
 const GATE_RANGE = 260;   // 지름길을 몇 m 앞에서부터 열 수 있는가
 const TRIGGER = 200;       // 장애물 몇 m 앞에서 미션이 시작되는가
 const HORN_GOAL = 14, TIMING_GOAL = 3, ZONE = 0.2, LOCK = 0.7;
 const QUIZ_GOAL = 3, WHACK_GOAL = 6, WHACK_TIME = 1.6, TUNE_GOAL = 2, TUNE_STEP = 0.035, TUNE_OK = 0.03, HOLD_GOAL = 2.5, HOLD_ZONE = 0.34;
 const RESET_PENALTY = 3;
 // 드리프트와 부스터. 드리프트는 핸들, 가속은 페달, 부스터는 도로가 보이는 네비게이터가 맡는다
-export const DRIFT = { enter: 9, exit: 6, steer: 0.25, yaw: 1.45, bite: 0.2, charge: 0.5, keep: 0.75 };
+// yaw: 일반 조향보다 몇 배 빨리 도는가, slip: 유지되는 미끄럼각, max: 넘지 않는 미끄럼각, kick: 처음 뒤가 빠지는 세기,
+// counter: 반대로 꺾을 때 노면이 잡는 배율, settle: 손을 뗀 뒤 자세를 잡는 시간, bite: 그때 노면이 잡는 세기
+export const DRIFT = { enter: 8, exit: 6, steer: 0.15, yaw: 1.75, slip: 0.7, max: 0.95, kick: 1.3, counter: 3.6, settle: 0.35, bite: 14, charge: 0.5, keep: 0.85 };
 export const BOOST = { max: 2, time: 2.2, acc: 13, top: 1.3 };
 const GRAVITY = 10;        // 점프가 시원하도록 체공 시간을 넉넉히 둔 값
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,7 +36,7 @@ export class Game {
       x: p.x, y: p.y, z: p.z, h: p.h, v: 0, lat: 0, vy: 0, air: false,
       path, s, d, prog: s, spot: p, cp: 0, lastRoadY: p.y,
       input: { steer: 0, thr: 0, brk: 0, drift: false }, steer: 0, thr: 0, brk: 0,
-      gear: 1, rpm: 0.15, shiftT: 0, drift: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
+      gear: 1, rpm: 0.15, shiftT: 0, drift: 0, driftT: 0, settleT: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
       phase: 'countdown', cd: 3, time: 0,
       solved: track.blockers.map(() => false), hit: track.obstacles.map(() => false),
       gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
@@ -64,14 +66,19 @@ export class Game {
   stepDrift(dt) {
     const on = this.input.drift && !this.air && this.hold <= 0;
     if (!this.drift) {
-      if (on && this.v > DRIFT.enter && Math.abs(this.steer) > DRIFT.steer) { this.drift = Math.sign(this.steer); this.stats.drift++; this.emit('drift'); }
+      if (on && this.settleT <= 0 && this.v > DRIFT.enter && Math.abs(this.steer) > DRIFT.steer) { this.drift = Math.sign(this.steer); this.driftT = 0; this.stats.drift++; this.emit('drift'); }
       return;
     }
-    if (!on || this.v < DRIFT.exit) { this.drift = 0; return; }
+    this.driftT += dt;
+    // 손을 떼거나, 반대로 꺾어 차가 다 펴지면 끝난다. 그대로 누르고 있으면 반대쪽 드리프트로 이어진다
+    if (!on || this.v < DRIFT.exit || (this.steer * this.drift < -0.3 && this.slip < 0.04)) { this.drift = 0; this.settleT = DRIFT.settle; return; }
     if (this.boosts >= BOOST.max) { this.gauge = 0; return; }
     this.gauge += DRIFT.charge * clamp(Math.abs(this.lat) / 4, 0, 1) * (this.offRoad ? 0.4 : 1) * dt;
     if (this.gauge >= 1) { this.gauge = 0; this.boosts++; this.emit('charged'); }
   }
+
+  /** 드리프트 방향으로 차체가 진행 방향보다 얼마나 더 돌아가 있는가 (라디안) */
+  get slip() { return Math.atan2(-this.drift * this.lat, Math.max(0.1, this.v)); }
 
   /** 모아 둔 부스터를 하나 쓴다 */
   boost() {
@@ -109,7 +116,7 @@ export class Game {
 
   place(path, s, event) {
     const p = this.track.at(path, s);
-    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false, gear: 1, drift: 0, boostT: 0 });
+    Object.assign(this, { x: p.x, y: p.y, z: p.z, h: p.h, path, s, d: 0, v: 0, lat: 0, vy: 0, air: false, spot: p, lastRoadY: p.y, resetT: RESET_PENALTY + 1.5, offRoad: false, gear: 1, drift: 0, settleT: 0, boostT: 0 });
     this.prog = this.track.progOf(path, s);
     this.hold = RESET_PENALTY;   // 시간을 더하는 대신 실제로 멈춰 세운다. 기록과 결승 통과 순서가 어긋나지 않는다
     this.stats[event]++;
@@ -127,10 +134,10 @@ export class Game {
       this.emit('go');
     }
     this.time += dt;
-    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.track.physics.steer);
+    this.steer = toward(this.steer, this.input.steer, dt * TURN_RATE * this.track.physics.steer / (this.drift ? 1 : 1 + (this.v / CALM) ** 2)); // 미끄러질 때는 빠르게 반대로 꺾을 수 있어야 한다
     this.thr = toward(this.thr, this.input.thr, dt * 5);
     this.brk = toward(this.brk, this.input.brk, dt * 7);
-    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['shiftT', 'oilT', 'resetT', 'hold', 'boostT', 'settleT']) this[k] = Math.max(0, this[k] - dt);
 
     if (this.hold > 0) { this.v = 0; this.rpm = toward(this.rpm, 0.15 + 0.8 * this.thr, dt * 3); } else { this.autoGear(dt); this.stepDrift(dt); this.drive(dt); }
     this.collide();
@@ -177,19 +184,25 @@ export class Game {
       this.v -= Math.sign(this.v) * Math.min(av, resist);
     }
     const grip = this.oilT > 0 ? 3 : (off ? Math.min(phy.offroadGrip, phy.grip * sf.g) : phy.grip * sf.g) * GRIP;
-    const speed = Math.abs(this.v);
-    const yaw = (speed < 0.01 ? 0 : Math.min(speed * YAW, grip / speed)) * (this.air ? 0.2 : 1);
-    // 드리프트 중에는 들어간 방향으로 계속 말려 들어가고, 반대로 꺾으면 펴진다
-    const wheel = this.drift ? clamp(this.drift * 0.35 + this.steer * 0.75, -1, 1) * DRIFT.yaw : this.steer;
+    const speed = Math.abs(this.v), pace = this.drift ? Math.hypot(this.v, this.lat) : speed; // 옆으로 흐르는 속도까지 쳐야 미끄러지는 동안 제자리에서 돌지 않는다
+    const yaw = (pace < 0.01 ? 0 : Math.min(pace * YAW, grip / pace)) * (this.air ? 0.2 : 1);
+    // 드리프트: 누른 순간 뒤가 확 빠지고, 정해진 미끄럼각을 지키며 돈다. 반대로 꺾으면 펴진다
+    let wheel = this.steer, bite = phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1);
+    if (this.drift) {
+      const into = clamp(0.35 + this.steer * this.drift * 0.75, -1, 1), room = clamp((DRIFT.max - this.slip) / 0.25, 0, 1);
+      wheel = this.drift * (into > 0 ? into * room * (1 + DRIFT.kick * Math.exp(-this.driftT / 0.14)) : into) * DRIFT.yaw;
+      // 이 세기로 잡으면 끝까지 꺾었을 때 미끄럼각이 slip에서 멈춘다. 그만큼 진행 방향이 함께 돌아 회전 반경이 준다
+      bite = yaw * DRIFT.yaw / (Math.sin(DRIFT.slip) * Math.cos(DRIFT.slip)) * (into < 0 ? DRIFT.counter : 1);
+    } else if (this.settleT > 0 && this.oilT <= 0) bite = Math.max(bite, DRIFT.bite);
     const turn = wheel * Math.sign(this.v) * yaw * dt;
     this.h = wrap(this.h - turn);
     if (phy.bite) {
       // 차체는 돌았지만 속도 벡터는 그대로다. 옆 방향 성분은 노면이 잡아 줄 때까지 남는다
       const c = Math.cos(turn), s = Math.sin(turn), v = this.v, before = this.lat;
       this.v = v * c + this.lat * s;
-      this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-phy.bite * sf.bite * (this.oilT > 0 ? 0.3 : 1) * (this.drift ? DRIFT.bite : 1) * dt));
+      this.lat = (this.lat * c - v * s) * (this.air ? 1 : Math.exp(-bite * dt));
       // 미끄러지며 잃는 속도의 일부는 앞으로 돌려줘, 드리프트가 손해만 되지 않게 한다
-      if (this.drift) this.v += (Math.hypot(v, before) - Math.hypot(this.v, this.lat)) * DRIFT.keep;
+      if (this.drift || this.settleT > 0) this.v += (Math.hypot(v, before) - Math.hypot(this.v, this.lat)) * DRIFT.keep;
     }
     const sh = Math.sin(this.h), ch = Math.cos(this.h);
     this.x += (sh * this.v - ch * this.lat) * dt;

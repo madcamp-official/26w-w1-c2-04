@@ -50,6 +50,8 @@ export function route(id) {
 }
 export const level = n => el('span', { className: 'level', role: 'img', 'aria-label': `난이도 4단계 중 ${n}` }, [1, 2, 3, 4].map(i => el('i', { className: i <= n ? 'on' : '' })));
 
+/** 로고. 이름을 이미 읽어 주는 버튼이나 제목 안에서는 alt를 비운다 */
+export const logo = (alt = '') => el('img', { className: 'wd-logo', src: new URL('../img/logo.svg', import.meta.url).href, alt, width: 634, height: 234, draggable: false });
 let toastT;
 export function toast(m, ms = 2200) { const t = $('toast'); txt(t, m); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 /** 확인 창. 확인을 누르면 true */

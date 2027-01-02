@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { wrap } from '/shared/track.js';
 import { buildWorld } from './render/world.js';
 import { poseCar } from './render/vehicles.js';
-import { buildCar } from './render/concept.js';
+import { buildCar, NEON } from './render/concept.js';
 import { createWeather, createSpray } from './render/weather.js';
 import { createMaterials, createSky } from './render/materials.js';
 import { LOOK } from './render/look.js';
@@ -29,7 +29,7 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 260 });
   scene.add(sun, sun.target);
   const world = buildWorld(track, mats, { gates }); scene.add(world.root);
-  const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = data.terrain.corridor;
+  const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = { wasteland: '#d3955a', frozen: '#f2f7fa', jungle: '#8f7355' }[data.mapId] ?? '#c9bda6'; // 길 밖의 흙먼지. 풀 색을 쓰면 연기가 초록빛이 된다
 
   const car = buildCar(data.vehicleType, color, { quality }), ghost = buildCar(data.vehicleType, '#ffffff', { ghost: true, quality: 'low' });
   let rival = null;
@@ -117,7 +117,7 @@ export function createScene(canvas, track, { quality = 'medium', color, gates = 
       const gi = Math.floor(s.time * 10), a = trace?.[gi], b = trace?.[gi + 1];
       ghost.g.visible = !!(a && b) && s.phase === 'race';
       if (ghost.g.visible) { const f = s.time * 10 - gi, m = i => a[i] + (b[i] - a[i]) * f; ghost.g.position.set(m(0), m(3), m(1)); ghost.g.rotation.y = a[2] + wrap(b[2] - a[2]) * f; }
-      if (other && !rival) { rival = buildCar(data.vehicleType, otherColor, { quality }); scene.add(rival.g); }
+      if (other && !rival) { rival = buildCar(data.vehicleType, otherColor, { quality, flame: NEON.rival }); scene.add(rival.g); }
       if (rival) { rival.g.visible = !!other; if (other) poseCar(rival, { steer: 0, brk: 0, ...other }, dt); }
 
       if (camH === null) { camH = s.h; camY = s.y; }

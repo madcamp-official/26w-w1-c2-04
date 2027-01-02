@@ -75,7 +75,7 @@ export class Match {
       o.rank = this.order().indexOf(f.team) + 1;
       o.rival = { ratio: +g.ratio.toFixed(3), cp: g.cp, done: g.phase === 'finished', time: g.phase === 'finished' ? +g.time.toFixed(2) : null, out: other.forfeit };
       if (this.gameMode === 'TRIO' && f.player.roles.includes('pedal')) Object.assign(o.rival, { x: +g.x.toFixed(1), z: +g.z.toFixed(1) }); // 미니맵에 찍을 자리만
-      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air });
+      if (f.player.roles.includes('nav')) Object.assign(o.rival, { x: +g.x.toFixed(2), y: +g.y.toFixed(2), z: +g.z.toFixed(2), h: +g.h.toFixed(3), v: +g.v.toFixed(1), grade: +g.spot.grade.toFixed(2), air: g.air, boost: +g.boostT.toFixed(2), drift: g.drift });
     }
     return o;
   }

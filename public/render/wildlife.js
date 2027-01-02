@@ -1,4 +1,4 @@
-// 살아 있는 것들: 길가의 동물, 날아다니는 새, 정글 위를 덮는 덩굴, 황무지의 회오리와 굴러다니는 덤불.
+// 살아 있는 것들: 길가의 동물, 날아다니는 새, 정글 위를 덮는 덩굴, 황무지의 회오리.
 // 모두 그림일 뿐이라 주행에는 영향을 주지 않는다. 길을 막는 동물 떼는 blockers.js가 같은 모델로 그린다.
 import * as THREE from 'three';
 import { Geo, hash, instances, rng } from './kit.js';
@@ -95,18 +95,14 @@ export function canopy({ root, track, mats, anim, plant }) {
   plant('bush', crown, { range: 210, tint: ['#9fb77c', '#c0cc96', '#86a368'] }); anim.push((dt, t) => { sway.value = t; });
 }
 
-/** 황무지: 들판을 떠도는 모래 회오리와 길을 가로질러 구르는 덤불 */
+/** 황무지: 들판을 떠도는 모래 회오리 */
 export function desert({ root, track, mats, anim, gridY }, soft) {
   const M = track.paths[0], N = Math.round(210 * mats.Q.density), devils = Array.from({ length: 5 }, (_, i) => {
     const pos = new Float32Array(N * 3), seed = new Float32Array(N * 2); for (let k = 0; k < N; k++) { seed[k * 2] = Math.random(); seed[k * 2 + 1] = Math.random() * 6.28; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 2));
     const m = mats.keep(new THREE.PointsMaterial({ color: '#d9a673', size: 7.5, map: soft, transparent: true, opacity: 0.3, depthWrite: false })); const u = { value: 0 }; m.onBeforeCompile = s => { s.uniforms.uT = u; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 seed; uniform float uT;').replace('#include <begin_vertex>', 'float h = fract(seed.x + uT * 0.11), a = seed.y + uT * (5.5 - h * 3.0), rr = 1.2 + h * h * 13.0 + sin(h * 9.0 + uT) * 0.8; vec3 transformed = vec3(cos(a) * rr + sin(uT * 0.7 + h * 4.0) * h * 5.0, h * 42.0, sin(a) * rr + cos(uT * 0.6 + h * 3.0) * h * 5.0);'); };
     const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = 5; root.add(p); return { p, u, s: (i + 0.35) / 5 * M.length, side: i % 2 ? 1 : -1, i };
   });
-  const w = new Geo(), r = rng(7); for (let i = 0; i < 90; i++) { const a = r() * 6.28, b = Math.acos(r() * 2 - 1), c = a + (r() - 0.5) * 1.6, d = Math.max(0.1, Math.min(3, b + (r() - 0.5) * 1.4)), P = (x, y, k) => [Math.sin(y) * Math.cos(x) * k, Math.cos(y) * k, Math.sin(y) * Math.sin(x) * k]; rod(w, P(a, b, 0.6 + r() * 0.12), P(c, d, 0.5 + r() * 0.2), 0.014, ['#c9a06a', '#b1874f', '#dcb987'][i % 3]); }
-  const geo = w.build(), mat = mats.keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })), balls = Array.from({ length: 9 }, (_, i) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.visible = false; root.add(m); return { m, i, k: 0.7 + r() * 0.7 }; });
   anim.push((dt, t, s) => {
     for (const d of devils) { const q = track.at(0, d.s + Math.sin(t * 0.07 + d.i) * 60, d.side * (M.wall + 30 + Math.sin(t * 0.13 + d.i * 2) * 18)); d.u.value = t; d.p.position.set(q.x, gridY(q.x, q.z) - 1, q.z); d.p.visible = !s || Math.hypot(q.x - s.x, q.z - s.z) < 420; }
-    if (!s) return; for (const b of balls) { const u = (t * 0.13 + b.i / 9) % 1; if (b.u === undefined || u < b.u) { b.a = [s.x + Math.sin(s.h ?? 0) * (30 + hash(b.i, t) * 90), s.z + Math.cos(s.h ?? 0) * (30 + hash(b.i, t) * 90)]; } b.u = u; const x = b.a[0] - 30 + u * 62, z = b.a[1] - 12 + u * 24, road = track.near(x, z).length ? 0 : 0; void road; const y = Math.max(gridY(x, z), ground(track, x, z)); b.m.visible = true; b.m.position.set(x, y + 0.55 * b.k + Math.abs(Math.sin(u * 32 + b.i)) * 0.55, z); b.m.rotation.set(u * 30, 0, -u * 62); b.m.scale.setScalar(b.k); }
   });
 }
-function ground(track, x, z) { let y = -1e9, best = 12; for (const [pi, i] of track.near(x, z)) { const p = track.paths[pi].samples[i], d = Math.hypot(p.x - x, p.z - z); if (d < best) { best = d; y = p.y; } } return y; }

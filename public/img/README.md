@@ -7,6 +7,8 @@ Created with the built-in imagegen tool for this project. The scenes are illustr
 - `vegetation-atlas.webp`: Four isolated photographic trees on a transparent background in equal columns: temperate broadleaf, snow-covered Alpine spruce, tall tropical broadleaf, and palm. Full trunks and detailed natural foliage, a common ground baseline, natural daylight, no background or text. Used for instanced alpha cutout vegetation in the game.
 - `alpine-panorama.webp`: Photorealistic 360° equirectangular Alpine winter panorama, continuous edges, snow-covered jagged mountains, distant conifer forest, pale blue sky and thin clouds. Horizon at mid-height, early afternoon light, no foreground objects, vehicles, buildings, roads, or text. Used as the Frozen Peak environment background.
 
+- `logo.svg`, `mark.svg`: the game logo and icon, drawn from scratch as vector shapes (no font or screenshot inside).
 - `map/`, `hero/`, `ctl/`: rendered from this game (top-down minimap backgrounds, menu photos, pedal/wheel/booster sprites). `hero/` replaces the earlier `rally-hero.webp` and `track-atlas.webp` in the menus.
 
 Terrain, road and sky textures live in `public/assets`; their sources and licences are in `ASSETS_LICENSES.md`.
+- `role/*.webp`: screenshots rendered from this game (navigator road view, steering cockpit, driver cockpit, pedal rear wheel), used on role cards.

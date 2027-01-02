@@ -51,7 +51,7 @@ export function wheels(surface, kmh, dt, air, glass) {
 /** 매 프레임. boost 0~1: 속도선의 세기 */
 export function paint(dt, boost) {
   if (!cv) { if (!boost) return; setup(); } boostK += ((calm() ? boost * 0.35 : boost) - boostK) * Math.min(1, dt * 7); if (boostK < 0.01 && !marks.length) { if (paint.on) { c.clearRect(0, 0, W, H); paint.on = false; } return; }
-  paint.on = true; c.clearRect(0, 0, W, H); if (boostK > 0.01) { c.lineCap = 'butt'; const X = W / 2, Y = H * 0.46, D = Math.hypot(X, Y); for (let i = 0; i < 46; i++) { const a = R(6.283), r0 = D * R(0.95, 0.52), L = D * R(0.5, 0.12); c.globalAlpha = boostK * R(0.5, 0.08); c.strokeStyle = i % 3 ? '#cfefff' : '#5cc8ff'; c.lineWidth = R(2.4, 0.5); c.beginPath(); c.moveTo(X + Math.cos(a) * r0, Y + Math.sin(a) * r0); c.lineTo(X + Math.cos(a) * (r0 + L), Y + Math.sin(a) * (r0 + L)); c.stroke(); } }
+  paint.on = true; c.clearRect(0, 0, W, H); if (boostK > 0.01) { c.lineCap = 'butt'; const X = W / 2, Y = H * 0.46, D = Math.hypot(X, Y); for (let i = 0; i < 46; i++) { const a = R(6.283), r0 = D * R(0.95, 0.52), L = D * R(0.5, 0.12); c.globalAlpha = boostK * R(0.5, 0.08); c.strokeStyle = i % 3 ? '#d6feff' : '#00f5ff'; c.lineWidth = R(2.4, 0.5); c.beginPath(); c.moveTo(X + Math.cos(a) * r0, Y + Math.sin(a) * r0); c.lineTo(X + Math.cos(a) * (r0 + L), Y + Math.sin(a) * (r0 + L)); c.stroke(); } }
   marks = marks.filter(m => (m.t += dt) < m.life); for (const m of marks) { c.save(); m.draw(m.t / m.life, m.t); c.restore(); } c.globalAlpha = 1;
 }
 export function clear() { marks = []; boostK = 0; last = ''; if (c) c.clearRect(0, 0, W, H); const w = $('wash'); if (w) w.className = ''; }

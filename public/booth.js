@@ -2,7 +2,7 @@
 // 서버가 이 역할에 위치와 경로를 보내지 않으므로, 여기서 그릴 수 있는 것은 차와 바로 밑의 바닥뿐이다.
 import * as THREE from 'three';
 import { HDRLoader } from '/vendor/jsm/loaders/HDRLoader.js';
-import { AXLE, buildCar, createPaint, exhaust, loadPart, trimOf } from './render/concept.js';
+import { AXLE, buildCar, createPaint, exhaust, loadPart, NEON, trimOf } from './render/concept.js';
 import { coast, party, shoot } from './render/cinema.js';
 import { poseCar } from './render/vehicles.js';
 import { createSpray } from './render/weather.js';
@@ -102,7 +102,7 @@ function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed
     T(gearName(s.gear ?? 1), 218, 270, 132, or, 800); T('AUTO', 218, 326, 38, '#b9a89a', 600);
     // 부스터: 모은 양과 남은 개수
     x.strokeStyle = dim; x.lineWidth = 20; x.beginPath(); x.arc(812, 238, 74, Math.PI * 0.75, Math.PI * 2.25); x.stroke(); const g = s.boost > 0 ? s.boost / 2.2 : s.boosts > 1 ? 1 : s.gauge ?? 0;
-    if (g > 0.01) { x.strokeStyle = s.boost > 0 || s.boosts ? '#54c8ff' : or; x.beginPath(); x.arc(812, 238, 74, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * clamp(g, 0, 1))); x.stroke(); } T(String(s.boosts ?? 0), 812, 266, 84, s.boosts ? '#8fdcff' : wh, 800); T('BOOST', 812, 352, 38, '#b9a89a', 600);
+    if (g > 0.01) { x.strokeStyle = s.boost > 0 || s.boosts ? NEON.own : or; x.beginPath(); x.arc(812, 238, 74, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * clamp(g, 0, 1))); x.stroke(); } T(String(s.boosts ?? 0), 812, 266, 84, s.boosts ? '#b8fdff' : wh, 800); T('BOOST', 812, 352, 38, '#b9a89a', 600);
     const warn = s.hold > 0 ? 'RESET' : s.oil ? 'SLIP' : s.rough || s.offL || s.offR ? 'OFF ROAD' : s.drift ? 'DRIFT' : ''; if (warn) { x.fillStyle = s.drift && warn === 'DRIFT' ? '#2b9fd8' : '#e0421f'; x.fillRect(412, 112, 200, 46); T(warn, 512, 148, 40, '#0b0b0b', 800); }
     screen.needsUpdate = true;
   }
@@ -116,7 +116,7 @@ function cockpit({ scene, camera, renderer, type, quality, Q, mapId, look, speed
       cluster(s);
       // 가로수와 구조물 그늘이 실내를 훑고 지나간다
       sweep += dt * (0.25 + v * 5.2); const shade = 0.5 + 0.5 * Math.sin(sweep) * Math.sin(sweep * 0.61 + 1.7); lit += (shade - lit) * ease(dt, 7); sun.intensity = (5 + lit * 19) * Math.min(1.5, L.sunPower / 3); sun.position.z = 0.15 + Math.sin(sweep * 0.5) * 0.45 - a * 0.2; fill.intensity = 0.4 + lit * 0.35;
-      glow.color.set(s.boost > 0 ? '#54c8ff' : '#ff8a3c'); glow.intensity = s.boost > 0 ? 0.55 : 0.16;
+      glow.color.set(s.boost > 0 ? NEON.own : '#ff8a3c'); glow.intensity = s.boost > 0 ? 0.55 : 0.16;
       camera.position.copy(this.home); camera.position.x += jx * 1.4 - a * 0.012; camera.position.y += jy * 1.4; camera.position.z -= (s.boost > 0 ? 0.03 : 0) * Math.min(1, s.boost ?? 0); camera.quaternion.copy(this.q); camera.rotateOnWorldAxis(UP, eye.yaw); camera.rotateX(eye.pitch); camera.rotateZ(roll - a * 0.014);
       renderer.render(scene, camera);
       if (pedals) { // 발밑: 실제 페달이 눌리는 모습을 오른쪽 아래에 작게 보여 준다
@@ -142,7 +142,7 @@ function rearWheel({ scene, camera, renderer, look, mapId, type, color, quality,
     w.traverse(o => { if (o.isMesh && o.material.name === 'Brake') o.userData.still = true; }); const still = []; w.traverse(o => { if (o.userData.still) still.push(o); }); still.forEach(o => pad.attach(o)); // 캘리퍼는 돌지 않는다
   });
   const red = new THREE.PointLight('#ff2413', 0, 3.4, 1.4); red.position.set(0.55, 0.85 + T.lift, -2.15); scene.add(red);
-  const flames = exhaust(0.24 + T.lift, -1.92); scene.add(flames); const blue = new THREE.PointLight('#4fc3ff', 0, 4, 1.4); blue.position.set(0.45, 0.35, -2.5); scene.add(blue);
+  const flames = exhaust(0.24 + T.lift, -1.92); scene.add(flames); const blue = new THREE.PointLight(NEON.own, 0, 4, 1.4); blue.position.set(0.45, 0.35, -2.5); scene.add(blue);
 
   // 바닥: 달린 거리만큼 텍스처를 밀고, 한 프레임에 지나간 길이만큼 번지게 한다
   const load = new THREE.TextureLoader(), tex = new Map(), get = (n, srgb) => { if (!tex.has(n)) { const q = load.load(`${ROOT}assets/tex/${n}.webp`); q.wrapS = q.wrapT = THREE.RepeatWrapping; q.anisotropy = Q.aniso; if (srgb) q.colorSpace = THREE.SRGBColorSpace; tex.set(n, q); made.push(q); } return tex.get(n); };
@@ -158,7 +158,7 @@ function rearWheel({ scene, camera, renderer, look, mapId, type, color, quality,
   const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 1.5).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#cfccc2', roughness: 0.8, transparent: true, opacity: 0.85 })), dashes = [0, 1, 2, 3].map(() => { const d = dash.clone(); d.position.set(1.75, 0.006, 0); d.receiveShadow = true; scene.add(d); return d; });
   const blurDisc = new THREE.Mesh(new THREE.CircleGeometry(0.27 * big, 40).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#16181a', transparent: true, opacity: 0, depthWrite: false })); blurDisc.position.set(AXLE.x + 0.135, r, AXLE.rear); scene.add(blurDisc); // 빨리 돌면 살이 뭉개져 보인다
   const spray = createSpray(scene, Q.particles);  let surface = '', go = 0, heat = 0, back = 0;
-  const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: softParticle(), color: '#d9dad8', transparent: true, opacity: 0, depthWrite: false })); smoke.position.set(AXLE.x + 0.1, 0.35, AXLE.rear - 0.6); scene.add(smoke);
+  const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: softParticle(), color: '#f4f4f4', fog: false, transparent: true, opacity: 0, depthWrite: false })); smoke.position.set(AXLE.x + 0.1, 0.35, AXLE.rear - 0.6); scene.add(smoke);
   return {
     ready,
     frame(aspect) { camera.fov = aspect < 1 ? 64 : aspect < 1.5 ? 52 : 44; camera.position.set(2.02, 0.5, -3.02); camera.lookAt(0.72, 0.43, -1.42); this.home = camera.position.clone(); this.q = camera.quaternion.clone(); },

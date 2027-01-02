@@ -187,6 +187,14 @@ export function loadMap(data) {
     return null;
   };
 
+  /** 지름길 입구에서 본선과 완전히 갈라진 첫 지점. 차단기가 서는 곳이다 */
+  const gates = [];
+  const gateAt = pi => gates[pi] ??= (() => {
+    const P = paths[pi];
+    for (let s = 8; s < Math.min(70, P.length * 0.4); s += 2) { const p = at(pi, s); if (Math.abs(project(0, p.x, p.z, P.from + s, 40).d) > main.half + P.half + 1) return s; }
+    return Math.min(40, P.length * 0.3);
+  })();
+
   const finish = main.closed ? main.length + START_LINE : main.sOf(data.finish);
   const checkpoints = data.checkpoints.map((c, i) => {
     const s = main.sOf(c.p), alt = [];
@@ -200,7 +208,7 @@ export function loadMap(data) {
   });
   const track = {
     data, id: data.mapId, version: mapVersion(data), paths, main, finish, checkpoints, blockers, obstacles,
-    at, project, progOf, near, covering, physics: { ...PHYSICS, ...data.physicsConfig },
+    at, project, progOf, near, covering, gateAt, physics: { ...PHYSICS, ...data.physicsConfig },
     spawn: { path: 0, s: main.sOf(data.spawnPosition?.p ?? 0), d: data.spawnPosition?.d ?? 0 },
   };
   track.minimap = minimap(track);

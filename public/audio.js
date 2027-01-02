@@ -10,14 +10,14 @@ export function initAudio() {
   osc.connect(filt); osc2.connect(filt); filt.connect(eng); eng.connect(master);
   osc.start(); osc2.start();
 }
-// 엔진음은 세 사람 모두에게 들린다. 속도와 자동 변속이 귀로 전해진다.
-export function engine(rpm, on) {
+// 엔진음은 팀 모두에게 들린다. 속도와 자동 변속이 귀로 전해진다. 페달을 밟는 사람에게는 밟은 만큼 더 크고 거칠게 들린다.
+export function engine(rpm, on, thr) {
   if (!ctx) return;
   const t = ctx.currentTime, f = 38 + rpm * 120;
   osc.frequency.setTargetAtTime(f, t, 0.04);
   osc2.frequency.setTargetAtTime(f / 2, t, 0.04);
-  filt.frequency.setTargetAtTime(250 + rpm * 1100, t, 0.05);
-  eng.gain.setTargetAtTime(on ? 0.1 + rpm * 0.08 : 0, t, 0.08);
+  filt.frequency.setTargetAtTime((250 + rpm * 1100) * (thr === undefined ? 1 : 0.8 + thr * 0.9), t, 0.05);
+  eng.gain.setTargetAtTime(on ? (0.1 + rpm * 0.08) * (thr === undefined ? 1 : 0.75 + thr * 0.75) : 0, t, 0.08);
 }
 export function toggleMute() {
   muted = !muted;
@@ -47,7 +47,7 @@ const FX = {
   solve: () => [523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.3), i * 90)),
   checkpoint: () => { tone(784, 0.1, 'triangle', 0.28); setTimeout(() => tone(1175, 0.22, 'triangle', 0.28), 90); },
   shortcut: () => [659, 880, 1175].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'triangle', 0.25), i * 60)),
-  jump: () => noise(0.3, 700, 0.25), land: () => noise(0.25, 500, 0.8), respawn: () => tone(500, 0.35, 'sine', 0.2, 250), reset: () => tone(500, 0.35, 'sine', 0.2, 250),
+  open: () => { noise(0.5, 900, 0.3); tone(440, 0.3, 'triangle', 0.25, 880); }, jump: () => noise(0.3, 700, 0.25), land: () => noise(0.25, 500, 0.8), respawn: () => tone(500, 0.35, 'sine', 0.2, 250), reset: () => tone(500, 0.35, 'sine', 0.2, 250),
   call: () => tone(700, 0.07, 'sine', 0.2),
   go: () => tone(1046, 0.5, 'triangle', 0.35), count: () => tone(523, 0.15, 'triangle', 0.3),
   finish: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.3), i * 130)),

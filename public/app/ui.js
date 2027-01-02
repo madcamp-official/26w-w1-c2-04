@@ -1,6 +1,7 @@
 // 화면 전체가 함께 쓰는 도구와 상태
 import { MAPS, getTrack } from '/shared/maps/index.js';
-export { MAPS, getTrack };
+import { GAME_MODES, modeOf } from '/shared/modes.js';
+export { MAPS, getTrack, GAME_MODES, modeOf };
 
 export const $ = id => document.getElementById(id);
 export function el(tag, props = {}, ...kids) {
@@ -19,9 +20,16 @@ export const S = { user: null, lan: [], room: null, queue: null, screen: 'home',
 export const ROLES = {
   nav: { name: '네비게이터', full: '네비게이터', job: '경로 안내 · 부스터', desc: '도로 · 미니맵 · 장애물 미션 · 부스터 발동', keys: 'E 부스터 · C 시점 · R 복귀' },
   steer: { name: '핸들', full: '핸들', job: '조향 · 드리프트', desc: '핸들 각도 · 도로 이탈 경고 · 드리프트로 부스터 충전', keys: 'A / D 조향 · 스페이스 드리프트 · 마우스 드래그' },
+  drive: { name: '운전자', full: '운전자', job: '조향 · 가속 · 부스터', desc: '운전석 · 핸들 · 속도 · 자동 변속 · 드리프트 · 부스터', keys: 'A / D 조향 · W / S 가속, 브레이크 · 스페이스 드리프트 · Shift 부스터' },
   pedal: { name: '페달', full: '악셀과 브레이크', job: '가속 · 제동', desc: '속도 · RPM · 자동 변속', keys: 'W 가속 · S 브레이크, 멈춘 뒤 계속 누르면 후진' },
 };
-export const MODE = { coop: '3인 협동', versus: '3대3 대전', practice: '연습' };
+/** 같은 네비게이터라도 모드에 따라 맡는 일이 다르다 */
+export const roleInfo = (gameMode, r) => (r === 'nav' && gameMode === 'DUO' ? { ...ROLES.nav, job: '경로 안내 · 지름길', desc: '도로 · 미니맵 · 장애물 미션 · 지름길 개방 · 차량 복구', keys: 'F 지름길 열기 · C 시점 · R 복구' } : ROLES[r]);
+const MODE = { TRIO: { coop: '3인 협동', versus: '3대3 대전' }, DUO: { coop: '2인 협동', versus: '2대2 대전' } };
+export const modeName = (gameMode, mode) => (mode === 'practice' ? '연습' : MODE[gameMode ?? 'TRIO'][mode]);
+/** 메인 화면에서 고른 게임 모드. 방 만들기, 빠른 시작, 기록 화면이 함께 쓴다 */
+export const pick = { get mode() { return Object.hasOwn(GAME_MODES, localStorage.getItem('gameMode') ?? '') ? localStorage.getItem('gameMode') : 'TRIO'; }, set mode(v) { localStorage.setItem('gameMode', v); } };
+export const modePicker = (value, onpick, name = 'gamemode') => el('div', { className: 'modepick', role: 'radiogroup', 'aria-label': '게임 모드' }, [['DUO', '2인 1팀'], ['TRIO', '3인 1팀']].map(([v, t]) => el('label', {}, el('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onpick(v) }), el('span', {}, el('b', { textContent: v }), el('small', { textContent: t })))));
 export const TEAM = [{ name: '레드', color: '#d9482b' }, { name: '블루', color: '#3c7cc4' }];
 export const MEDAL = ['금메달', '은메달', '동메달'];
 export const mapOf = id => MAPS.find(m => m.mapId === id);

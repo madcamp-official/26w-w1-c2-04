@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { ALL_ROLES } from '../shared/modes.js';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
 const SCHEMA = `
@@ -42,7 +43,24 @@ PRAGMA user_version = 1;
 `;
 const pack = v => gzipSync(JSON.stringify(v));
 export const unpack = b => (b ? JSON.parse(gunzipSync(b)) : null);
-const ROLES = new Set(['nav', 'steer', 'pedal']);
+const ROLES = new Set(ALL_ROLES);
+
+/** DUO와 TRIO 구분을 더한다. 예전 기록은 모두 TRIO다. PostgreSQL의 migrations/002-game-mode.sql 과 같은 일을 한다 */
+function gameModes(db) {
+  const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c), col = "TEXT NOT NULL DEFAULT 'TRIO' CHECK (game_mode IN ('DUO','TRIO'))";
+  for (const t of ['rooms', 'matches']) if (!has(t, 'game_mode')) db.exec(`ALTER TABLE ${t} ADD COLUMN game_mode ${col}`);
+  if (!has('user_statistics', 'drive')) db.exec('ALTER TABLE user_statistics ADD COLUMN drive INTEGER NOT NULL DEFAULT 0');
+  // SQLite는 기본 키를 바꿀 수 없어서 새 표로 옮긴다
+  for (const [t, old, key] of [['map_records', /PRIMARY KEY \(user_id, map_id, map_rev\)/, 'PRIMARY KEY (user_id, game_mode, map_id, map_rev)'], ['user_statistics', /user_id INTEGER PRIMARY KEY/, 'PRIMARY KEY (user_id, game_mode)']]) {
+    if (has(t, 'game_mode')) continue;
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(t).sql, cols = db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name).join(', ');
+    if (!old.test(sql)) throw new Error(`예상과 다른 표 구조: ${t}`);
+    const body = t === 'map_records' ? sql.replace(old, `game_mode ${col}, ${key}`) : sql.replace(old, 'user_id INTEGER NOT NULL').replace(/\)\s*$/, `, game_mode ${col}, ${key})`);
+    db.exec('BEGIN IMMEDIATE');
+    try { db.exec(`ALTER TABLE ${t} RENAME TO ${t}_old; ${body}; INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t}_old; DROP TABLE ${t}_old;`); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS records_mode_board ON map_records(game_mode, map_id, map_rev, best_time)');
+}
 
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
@@ -52,6 +70,7 @@ export function openDb(file) {
   // 드리프트·부스터 횟수는 나중에 더한 열이라, 예전 DB에도 붙여 준다 (grinds는 수동 변속 시절 기록)
   const cols = new Set(db.prepare('PRAGMA table_info(match_results)').all().map(c => c.name));
   for (const c of ['drifts', 'boosts']) if (!cols.has(c)) db.exec(`ALTER TABLE match_results ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
+  gameModes(db);
   const now = () => Date.now(), stmts = new Map();
   const q = sql => stmts.get(sql) ?? stmts.set(sql, db.prepare(sql)).get(sql);
   const tx = fn => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -77,18 +96,18 @@ export function openDb(file) {
     // ---- 친구 ----
     follow: (a, b) => q('INSERT OR IGNORE INTO friends VALUES (?, ?, ?)').run(a, b, now()),
     unfollow: (a, b) => q('DELETE FROM friends WHERE user_id = ? AND friend_id = ?').run(a, b),
-    friends: id => q('SELECT u.id, u.nickname, u.avatar, s.rating, s.points FROM friends f JOIN users u ON u.id = f.friend_id JOIN user_statistics s ON s.user_id = u.id WHERE f.user_id = ? ORDER BY u.nickname').all(id),
+    friends: id => q('SELECT u.id, u.nickname, u.avatar, s.rating, (SELECT SUM(a.points) FROM user_statistics a WHERE a.user_id = u.id) AS points FROM friends f JOIN users u ON u.id = f.friend_id JOIN user_statistics s ON s.user_id = u.id AND s.game_mode = \'TRIO\' WHERE f.user_id = ? ORDER BY u.nickname').all(id),
     // ---- 방 ----
-    saveRoom(r) { return Number(q('INSERT INTO rooms (code, mode, origin, visibility, map_id, time_limit, host_id, state, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(r.code, r.mode, r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, now()).lastInsertRowid); },
-    updateRoom: r => q('UPDATE rooms SET mode = ?, origin = ?, visibility = ?, map_id = ?, time_limit = ?, host_id = ?, state = ? WHERE id = ?').run(r.mode, r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, r.id),
+    saveRoom(r) { return Number(q('INSERT INTO rooms (code, mode, game_mode, origin, visibility, map_id, time_limit, host_id, state, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(r.code, r.mode, r.gameMode ?? 'TRIO', r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, now()).lastInsertRowid); },
+    updateRoom: r => q('UPDATE rooms SET mode = ?, game_mode = ?, origin = ?, visibility = ?, map_id = ?, time_limit = ?, host_id = ?, state = ? WHERE id = ?').run(r.mode, r.gameMode ?? 'TRIO', r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, r.id),
     closeRoom: id => q("UPDATE rooms SET state = 'CLOSED', closed_at = ? WHERE id = ?").run(now(), id),
     saveMember: (room, user, team, role) => q('INSERT INTO room_members (room_id, user_id, team, role, joined_at) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET team = excluded.team, role = excluded.role, left_at = NULL').run(room, user, team, role, now()),
     dropMember: (room, user) => q('UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), room, user),
     // ---- 경기 ----
-    startMatch: m => Number(q("INSERT INTO matches (room_id, mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.origin, m.mapId, m.mapVersion, m.timeLimit, now()).lastInsertRowid),
+    startMatch: m => Number(q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, now()).lastInsertRowid),
     abortMatch: id => q("UPDATE matches SET status = 'aborted', official = 0, ended_at = ? WHERE id = ?").run(now(), id),
     /** 결과 전체를 한 트랜잭션으로 저장하고, 선수별 점수 변화를 돌려준다 */
-    finishMatch({ id, official, ranked, mapId, mapRev, teams }) {
+    finishMatch({ id, gameMode = 'TRIO', official, ranked, mapId, mapRev, teams }) {
       return tx(() => {
         q("UPDATE matches SET status = 'finished', official = ?, ended_at = ? WHERE id = ?").run(official ? 1 : 0, now(), id);
         const out = new Map();
@@ -98,20 +117,21 @@ export function openDb(file) {
           q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost);
           for (const e of t.events) q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]);
         }
-        const rating = u => q('SELECT rating FROM user_statistics WHERE user_id = ?').get(u).rating;
+        for (const t of teams) for (const p of t.players) q('INSERT OR IGNORE INTO user_statistics (user_id, game_mode) VALUES (?, ?)').run(p.userId, gameMode);
+        const rating = u => q('SELECT rating FROM user_statistics WHERE user_id = ? AND game_mode = ?').get(u, gameMode).rating;
         const avg = teams.map(t => t.players.reduce((a, p) => a + rating(p.userId), 0) / Math.max(1, t.players.length));
         teams.forEach((t, i) => {
           const expect = ranked ? 1 / (1 + 10 ** ((avg[1 - i] - avg[i]) / 400)) : 0, score = { win: 1, draw: 0.5 }[t.outcome] ?? 0;
           const delta = ranked ? Math.round(32 * (score - expect)) : 0;
           for (const p of t.players) {
             const points = official ? t.points : 0, clean = official && t.finished && !t.covered;
-            const old = q('SELECT best_time FROM map_records WHERE user_id = ? AND map_id = ? AND map_rev = ?').get(p.userId, mapId, mapRev)?.best_time, pb = clean && (old === undefined || t.time < old);
-            if (pb) q('INSERT INTO map_records VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET best_time = excluded.best_time, match_id = excluded.match_id, team = excluded.team, role = excluded.role, achieved_at = excluded.achieved_at').run(p.userId, mapId, mapRev, t.time, id, t.team, p.role, now());
+            const old = q('SELECT best_time FROM map_records WHERE user_id = ? AND game_mode = ? AND map_id = ? AND map_rev = ?').get(p.userId, gameMode, mapId, mapRev)?.best_time, pb = clean && (old === undefined || t.time < old);
+            if (pb) q('INSERT INTO map_records (user_id, game_mode, map_id, map_rev, best_time, match_id, team, role, achieved_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET best_time = excluded.best_time, match_id = excluded.match_id, team = excluded.team, role = excluded.role, achieved_at = excluded.achieved_at').run(p.userId, gameMode, mapId, mapRev, t.time, id, t.team, p.role, now());
             q('INSERT INTO match_players VALUES (?,?,?,?,?,?,?,?,?)').run(id, p.userId, t.team, p.role, points, delta, pb ? 1 : 0, p.inputs, pack(p.log));
             if (official) {
               const vs = teams.length > 1 ? 1 : 0, role = ROLES.has(p.role) ? p.role : 'nav';
-              q(`UPDATE user_statistics SET matches = matches + 1, finishes = finishes + ?, versus = versus + ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, ranked = ranked + ?, rating = MAX(0, rating + ?), points = points + ?, ${role} = ${role} + 1 WHERE user_id = ?`)
-                .run(t.finished ? 1 : 0, vs, vs && t.outcome === 'win' ? 1 : 0, vs && t.outcome === 'loss' ? 1 : 0, vs && t.outcome === 'draw' ? 1 : 0, ranked ? 1 : 0, delta, points, p.userId);
+              q(`UPDATE user_statistics SET matches = matches + 1, finishes = finishes + ?, versus = versus + ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, ranked = ranked + ?, rating = MAX(0, rating + ?), points = points + ?, ${role} = ${role} + 1 WHERE user_id = ? AND game_mode = ?`)
+                .run(t.finished ? 1 : 0, vs, vs && t.outcome === 'win' ? 1 : 0, vs && t.outcome === 'loss' ? 1 : 0, vs && t.outcome === 'draw' ? 1 : 0, ranked ? 1 : 0, delta, points, p.userId, gameMode);
             }
             out.set(p.userId, { points, ratingDelta: delta, personalBest: pb, previousBest: old ?? null });
           }
@@ -121,27 +141,27 @@ export function openDb(file) {
     },
     // ---- 조회 ----
     history(user, limit = 20, before = 1e15) {
-      const rows = q(`SELECT m.id, m.mode, m.origin, m.map_id AS mapId, m.status, m.official, m.started_at AS at, p.team, p.role, p.points, p.rating_delta AS ratingDelta, p.personal_best AS personalBest, t.finished, t.time, t.outcome, t.checkpoints, r.top_speed AS top, r.avg_speed AS avg, r.crashes
+      const rows = q(`SELECT m.id, m.mode, m.game_mode AS gameMode, m.origin, m.map_id AS mapId, m.status, m.official, m.started_at AS at, p.team, p.role, p.points, p.rating_delta AS ratingDelta, p.personal_best AS personalBest, t.finished, t.time, t.outcome, t.checkpoints, r.top_speed AS top, r.avg_speed AS avg, r.crashes
         FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team JOIN match_results r ON r.match_id = m.id AND r.team = p.team WHERE p.user_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`).all(user, before, limit);
       for (const r of rows) r.players = q('SELECT u.id, u.nickname, u.avatar, p.team, p.role FROM match_players p JOIN users u ON u.id = p.user_id WHERE p.match_id = ? ORDER BY p.team').all(r.id);
       return rows;
     },
-    stats(user) {
+    stats(user, gameMode = 'TRIO') {
       return {
-        total: q('SELECT * FROM user_statistics WHERE user_id = ?').get(user),
+        total: q('SELECT * FROM user_statistics WHERE user_id = ? AND game_mode = ?').get(user, gameMode),
         maps: q(`SELECT m.map_id AS mapId, COUNT(*) AS plays, SUM(t.finished) AS finishes, MIN(CASE WHEN t.finished THEN t.time END) AS best, AVG(CASE WHEN t.finished THEN t.time END) AS average
-          FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team WHERE p.user_id = ? AND m.official = 1 GROUP BY m.map_id`).all(user),
+          FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team WHERE p.user_id = ? AND m.game_mode = ? AND m.official = 1 GROUP BY m.map_id`).all(user, gameMode),
       };
     },
-    timeAttack: (map, rev, limit = 50, only = null) => q(`SELECT u.id, u.nickname, u.avatar, r.best_time AS time, r.role, r.match_id AS matchId, r.team, r.achieved_at AS at FROM map_records r JOIN users u ON u.id = r.user_id
-      WHERE r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[map, rev, ...(only ? [only, only] : []), limit]),
-    ratingBoard: (limit = 50) => q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(limit),
-    pointsBoard: (limit = 50) => q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(limit),
+    timeAttack: (map, rev, limit = 50, only = null, gameMode = 'TRIO') => q(`SELECT u.id, u.nickname, u.avatar, r.best_time AS time, r.role, r.match_id AS matchId, r.team, r.achieved_at AS at FROM map_records r JOIN users u ON u.id = r.user_id
+      WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit]),
+    ratingBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit),
+    pointsBoard: (limit = 50, gameMode = 'TRIO') => q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit),
     replay(match, team) { const r = q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team); return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: match => q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match),
     played: (match, user) => !!q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user),
     isRecord: (match, team) => !!q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team),
     /** 팀원 중 가장 빠른 개인 최고 기록의 주행 (고스트) */
-    ghost(users, map, rev) { const r = q(`SELECT match_id, team FROM map_records WHERE map_id = ? AND map_rev = ? AND user_id IN (${users.map(Number).join(',') || 0}) ORDER BY best_time LIMIT 1`).get(map, rev); return r ? this.replay(r.match_id, r.team)?.replay : null; },
+    ghost(users, map, rev, gameMode = 'TRIO') { const r = q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(Number).join(',') || 0}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev); return r ? this.replay(r.match_id, r.team)?.replay : null; },
   };
 }

@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { HDRLoader } from '/vendor/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from '/vendor/jsm/loaders/GLTFLoader.js';
 
+// 이 파일이 /v-<버전>/ 아래에서 왔으면 이미지와 모델도 같은 버전으로 받는다
+const ROOT = new URL('..', import.meta.url).pathname;
+
 /** 그래픽 단계. 물리와 통신에는 영향을 주지 않는다 */
 export const QUALITY = {
   low: { ratio: 1, aa: false, shadow: 0, aniso: 2, density: 0.45, near: 0, grass: 0, particles: 0.4, clearcoat: false, normals: false, cell: 15 },
@@ -40,7 +43,7 @@ export function createMaterials(mapId, quality, renderer) {
     const key = `${path}|${repeat ?? ''}`;
     if (textures.has(key)) return textures.get(key);
     let done; const ready = new Promise(r => { done = r; });
-    const t = images.load(path.startsWith('/') ? path : `/assets/${path}`, () => { if (dead) t.dispose(); done(); }, undefined, () => { console.warn('텍스처를 못 받음', path); done(); });
+    const t = images.load(ROOT + (path.startsWith('/') ? path.slice(1) : `assets/${path}`), () => { if (dead) t.dispose(); done(); }, undefined, () => { console.warn('텍스처를 못 받음', path); done(); });
     pending.push(ready); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.repeat.set(...[repeat].flat(), ...([repeat].flat().length < 2 ? [[repeat].flat()[0]] : []));
@@ -115,12 +118,12 @@ export function createMaterials(mapId, quality, renderer) {
   /** 모델의 메시들을 [지오메트리, 재질] 목록으로 돌려준다. 각 메시는 바닥 중앙이 원점이고 높이·폭은 미터 그대로 */
   const model = name => {
     if (!models.has(name)) {
-      const p = gltf.loadAsync(`/assets/models/${name}.glb`).then(g => {
+      const p = gltf.loadAsync(`${ROOT}assets/models/${name}.glb`).then(g => {
         const out = []; g.scene.updateMatrixWorld(true);
         g.scene.traverse(o => {
           if (!o.isMesh) return;
           const geo = plain(o.geometry).applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.computeBoundingBox(); geo.computeBoundingSphere();
-          const m = keep(o.material); m.metalnessMap = null; if (!m.roughnessMap) m.roughness = 0.9; if (m.map) { m.map.anisotropy = aniso; textures.set(`${name}${out.length}`, m.map); } if (!Q.normals) m.normalMap = null;
+          const m = keep(name === 'parked' ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.4 }) : o.material); m.metalnessMap = null; if (!m.roughnessMap && name !== 'parked') m.roughness = 0.9; if (m.map) { m.map.anisotropy = aniso; textures.set(`${name}${out.length}`, m.map); } if (!Q.normals) m.normalMap = null;
           if (m.alphaTest || m.transparent) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
           out.push({ geo, mat: m, node: o.parent?.name ?? '' });
         });
@@ -131,7 +134,7 @@ export function createMaterials(mapId, quality, renderer) {
     return models.get(name);
   };
   return {
-    Q, tex, pbr, terrain, road, model, keep, noise, aniso, pending, get far() { return tex('/img/vegetation-atlas.webp', { srgb: true }); },
+    Q, tex, pbr, terrain, road, model, keep, noise, aniso, pending,
     ready: () => Promise.all(pending),
     dispose() { dead = true; for (const t of textures.values()) t.dispose(); for (const m of materials) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } noise.dispose(); models.clear(); },
   };
@@ -139,7 +142,7 @@ export function createMaterials(mapId, quality, renderer) {
 /** 양자화된 정점을 일반 실수로 푼다 (행렬을 적용하려면 필요) */
 function plain(src) {
   const g = new THREE.BufferGeometry(); if (src.index) g.setIndex(src.index.clone());
-  for (const k of ['position', 'normal', 'uv']) { const a = src.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
+  for (const k of ['position', 'normal', 'uv', 'color']) { const a = src.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
   return g;
 }
 
@@ -149,11 +152,11 @@ export function createSky(scene, renderer, mapId, L, fog) {
   const first = new THREE.CanvasTexture(c); first.colorSpace = THREE.SRGBColorSpace; scene.background = first;
   const pmrem = new THREE.PMREMGenerator(renderer), made = [first]; let dead = false, env = null;
   const spin = L.skyTurn ?? 0;
-  const bg = new THREE.TextureLoader().loadAsync(`/assets/sky/${mapId}.webp`).then(t => {
+  const bg = new THREE.TextureLoader().loadAsync(`${ROOT}assets/sky/${mapId}.webp`).then(t => {
     if (dead) return t.dispose();
     t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; made.push(t); scene.background = t; scene.backgroundIntensity = L.skyPower ?? 1; scene.backgroundRotation.y = spin;
   }).catch(() => {});
-  const hdr = new HDRLoader().loadAsync(`/assets/sky/${mapId}.hdr`).then(t => {
+  const hdr = new HDRLoader().loadAsync(`${ROOT}assets/sky/${mapId}.hdr`).then(t => {
     if (dead) return t.dispose();
     t.mapping = THREE.EquirectangularReflectionMapping; env = pmrem.fromEquirectangular(t); t.dispose(); scene.environment = env.texture; scene.environmentIntensity = L.envPower ?? 0.8; scene.environmentRotation.y = spin;
   }).catch(() => {});

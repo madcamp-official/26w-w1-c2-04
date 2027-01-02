@@ -8,13 +8,13 @@ export const LOOK = {
     weather: { fog: '#cdd3cf', near: 190, far: 760, particles: { type: 'petal', count: 60 } },
     terrain: { ground: 'grass', rock: 'greyrock', shoulder: 'grass', size: 4, tint: '#c3bb9c' },
     avenue: [['broadleaf', 15, 2.6, [0.95, 1.45]]],
-    line: '#d9d6cc', centre: '#d8a326', kerb: ['#c9c9c4', '#b9b9b4'], sidewalk: true, grass: { count: 5200, color: ['#77803f', '#697a3a', '#8a8a4c'], scale: [0.35, 0.65] },
+    line: '#d9d6cc', centre: '#d8a326', kerb: ['#c9c9c4', '#b9b9b4'], sidewalk: true, grass: { count: 5200, color: ['#ffffff', '#e9f0cf', '#f6efcf'], scale: [0.3, 0.6] },
   },
   wasteland: {
     light: { sky: '#c9b394', horizon: '#ecd0a4', sun: '#ffcf94', sunPower: 4.0, sunDir: sun(36, 33), hemiSky: '#f1dcc0', hemiGround: '#9a5c38', hemi: 0.85, envPower: 0.75, skyPower: 1.0, exposure: 0.98 },
     weather: { fog: '#dcb58a', near: 110, far: 720, particles: { type: 'dust', count: 420 }, gust: { period: 26, length: 7, near: 24, far: 210 } },
-    terrain: { ground: 'redsand', rock: 'redrock', shoulder: 'desertroad', size: 6, rockSize: 13, tint: '#ffe9d6' },
-    line: '#b79a76', centre: '#b79a76', kerb: ['#8d5a40', '#a5795a'], grass: { count: 2600, color: ['#c9a861', '#b48f4c', '#d6bd7c'], scale: [0.45, 1.0], dry: true },
+    terrain: { ground: 'redsand', rock: 'redrock', shoulder: 'desertroad', size: 6, rockSize: 13, tint: '#cfd6dc', rockTint: '#dcd8d4' },
+    line: '#b79a76', centre: '#b79a76', kerb: ['#8d5a40', '#a5795a'], grass: { type: 'drygrass', count: 2600, color: ['#ffffff', '#f2dfc0', '#ffeecf'], scale: [0.6, 1.3], dry: true },
     extras: [{ type: 'overpass', p: 5.2 }, { type: 'overpass', p: 25.2 }],
   },
   frozen: {
@@ -22,14 +22,14 @@ export const LOOK = {
     weather: { fog: '#c3d2df', near: 70, far: 520, particles: { type: 'snow', count: 650 }, gust: { period: 30, length: 8, near: 26, far: 170 } },
     terrain: { ground: 'snow', rock: 'greyrock', shoulder: 'snowroad', size: 7, rockSize: 11, tint: '#f3f7fb', rough: 0.82 },
     avenue: [['snowpine', 17, 5, [0.9, 1.5]], ['snowpine', 13, 12, [1.0, 1.9]], ['snowpine', 15, 22, [1.1, 2.1]]],
-    line: '#ffffff', centre: '#e9edf0', kerb: ['#1b2f52', '#e6ebef'], grass: { count: 1100, color: ['#8c8068', '#7b745f'], scale: [0.5, 0.95], dry: true },
+    line: '#ffffff', centre: '#e9edf0', kerb: ['#1b2f52', '#e6ebef'], grass: { type: 'drygrass', count: 1100, color: ['#e6e0d4', '#d8d2c6'], scale: [0.5, 0.95], dry: true },
   },
   jungle: {
     light: { sky: '#9fb7b0', horizon: '#dfe6cf', sun: '#ffe2a0', sunPower: 4.4, sunDir: sun(43, 50), hemiSky: '#c4d8c4', hemiGround: '#39452a', hemi: 0.5, envPower: 0.55, skyPower: 1.25, exposure: 0.95 },
     weather: { fog: '#b3bd9c', near: 35, far: 330, particles: { type: 'leaf', count: 130 } },
     terrain: { ground: 'jungle', rock: 'mossrock', shoulder: 'dirt', size: 5, rockSize: 9, tint: '#a8a07c', rockTint: '#c4c4a4' },
     avenue: [['palm', 23, 3.5, [0.8, 1.25]], ['giant', 27, 6.5, [0.75, 1.15]], ['broadleaf', 15, 8, [1.1, 1.9]], ['giant', 21, 17, [0.9, 1.4]], ['palm', 19, 13, [0.9, 1.4]], ['broadleaf', 13, 26, [1.5, 2.6]], ['giant', 24, 36, [1, 1.6]]], shafts: 46,
-    line: '#c9a874', centre: '#c9a874', kerb: ['#6b4a2c', '#8a6a45'], grass: { count: 5200, color: ['#56682f', '#465c2a', '#6c7a3a'], scale: [0.7, 1.5] },
+    line: '#c9a874', centre: '#c9a874', kerb: ['#6b4a2c', '#8a6a45'], grass: { count: 5200, color: ['#cfd6a8', '#b9c795', '#dcd9a6'], scale: [0.7, 1.5] },
     extras: [{ type: 'logarch', p: 3.9 }, { type: 'logarch', p: 28.2 }, { type: 'temple', p: 10.2, side: 1, d: 26 }, { type: 'temple', p: 22.9, side: -1, d: 24 }],
   },
 };

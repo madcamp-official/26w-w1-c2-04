@@ -5,6 +5,7 @@ export const GEARS = {
   1: { max: 11, acc: 7 }, 2: { max: 19, acc: 5.4 }, 3: { max: 28, acc: 4.2 },
   4: { max: 38, acc: 3.3 }, 5: { max: 50, acc: 2.6 },
 };
+const GATE_RANGE = 260;   // 지름길을 몇 m 앞에서부터 열 수 있는가
 const TRIGGER = 200;       // 장애물 몇 m 앞에서 미션이 시작되는가
 const HORN_GOAL = 14, TIMING_GOAL = 3, ZONE = 0.2, LOCK = 0.7;
 const RESET_PENALTY = 3;
@@ -23,7 +24,7 @@ function power(r, gear) {
 }
 
 export class Game {
-  constructor(track, rng = Math.random) {
+  constructor(track, rng = Math.random, { gates = false } = {}) {
     this.track = track;
     this.rng = rng;
     const { path, s, d } = track.spawn, p = track.at(path, s, d);
@@ -34,6 +35,7 @@ export class Game {
       gear: 1, rpm: 0.15, shiftT: 0, drift: 0, gauge: 0, boosts: 0, boostT: 0, backT: 0, oilT: 0, resetT: 0, hold: 0, offRoad: false,
       phase: 'countdown', cd: 3, time: 0,
       solved: track.blockers.map(() => false), hit: track.obstacles.map(() => false),
+      gates: gates ? track.paths.slice(1).map(() => false) : null, // null이면 지름길이 항상 열려 있다
       mission: null, events: [], trace: [], traceT: 0, splits: [],
       stats: { crash: 0, drift: 0, boost: 0, miss: 0, off: 0, offCount: 0, reset: 0, respawn: 0, shortcuts: 0, top: 0, dist: 0 },
     });
@@ -78,6 +80,18 @@ export class Game {
     this.stats.boost++;
     this.emit('boost');
   }
+
+  /** 네비게이터가 열 수 있는 앞쪽 지름길: { i, dist } */
+  gateAhead() {
+    if (!this.gates || this.phase !== 'race') return null;
+    let best = null;
+    this.track.paths.slice(1).forEach((P, i) => {
+      const dist = this.path === P.index ? 0 : this.path === 0 ? P.from - this.prog : -Infinity;
+      if (!this.gates[i] && dist > -30 && dist < GATE_RANGE && (!best || Math.abs(dist) < Math.abs(best.dist))) best = { i, dist };
+    });
+    return best && { i: best.i, dist: Math.max(0, Math.round(best.dist)) };
+  }
+  openGate() { const g = this.gateAhead(); if (!g) return false; this.gates[g.i] = true; this.emit('open'); return true; }
 
   reset() {
     if (this.phase !== 'race' || this.resetT > 0) return;
@@ -262,6 +276,15 @@ export class Game {
         this.locate();
       }
     }
+    if (this.gates && this.path > 0 && !this.gates[this.path - 1]) {
+      const over = this.s - (t.gateAt(this.path) - 3);
+      if (over > 0 && over < 6) {
+        this.x -= Math.sin(p.h) * over; this.z -= Math.cos(p.h) * over;
+        if (this.v * Math.cos(this.h - p.h) > 3) { this.stats.crash++; this.emit('crash'); }
+        this.v *= -0.25; this.lat = 0;
+        this.locate();
+      }
+    }
     if (this.air) return;
     t.obstacles.forEach((o, j) => {
       if (this.hit[j] || o.path !== this.path || Math.abs(o.s - this.s) > o.l + 2 || Math.abs(o.d - this.d) > o.w + 0.9) return;
@@ -330,12 +353,13 @@ export class Game {
 
   /** 역할별로 보이는 정보만 담은 스냅샷. 도로 정보는 시야 담당에게만 간다. */
   view(roles) {
-    const nav = roles.includes('nav'), steer = roles.includes('steer'), pedal = roles.includes('pedal');
+    const nav = roles.includes('nav'), drive = roles.includes('drive'), steer = roles.includes('steer'), pedal = drive || roles.includes('pedal');
     const r = (v, n = 3) => +v.toFixed(n);
     const o = { phase: this.phase, cd: r(this.cd, 2), time: r(this.time, 2), gear: this.gear, rpm: r(this.rpm), drift: this.drift, gauge: r(this.gauge, 2), boosts: this.boosts, boost: r(this.boostT, 2), hold: r(this.hold, 1), cp: this.cp, ratio: r(this.ratio) };
-    const m = this.mission;
+    const m = this.mission, A = m?.type === 'code' ? m.seq.slice(0, 2).join('') : undefined, B = m?.type === 'code' ? m.seq.slice(2).join('') : undefined;
     if (nav) {
       Object.assign(o, { x: r(this.x), z: r(this.z), h: r(this.h, 4), v: r(this.v, 2), y: r(this.y), vy: r(this.vy, 2), air: this.air, grade: r(this.spot.grade), lat: r(this.lat, 2), kmh: Math.round(Math.abs(this.v) * 3.6), surface: this.spot.surface, off: this.offRoad, path: this.path, wrong: this.wrongWay, prog: r(this.prog, 1), steer: r(this.steer), brk: r(this.brk, 2), solved: this.solved, hit: this.hit });
+      if (this.gates) Object.assign(o, { gates: this.gates, gate: this.gateAhead(), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
       if (m) {
         o.m = { i: m.i, type: m.type, lock: m.lock > 0, n: m.n, dist: Math.max(0, Math.round(this.track.blockers[m.i].s - 4 - this.prog)) };
         if (m.type === 'arrows') o.m.seq = m.seq;
@@ -350,11 +374,14 @@ export class Game {
     }
     if (steer) {
       const half = this.track.paths[this.path].half; o.offL = this.d < -half; o.offR = this.d > half; o.oil = this.oilT > 0;
-      if (m?.type === 'code') o.codeA = m.seq.slice(0, 2).join('');
+      if (A) o.codeA = A;
     }
+    // 운전자는 차가 도로를 벗어났다는 것만 느낀다. 어느 쪽인지는 네비게이터가 알려 준다
+    if (drive) { o.rough = this.offRoad; o.oil = this.oilT > 0; if (A) o.codeA = A; }
     if (pedal) {
       Object.assign(o, { kmh: Math.round(Math.abs(this.v) * 3.6), thr: r(this.thr, 2), brkp: r(this.brk, 2) });
-      if (m?.type === 'code') o.codeB = m.seq.slice(2).join('');
+      o.ground = this.spot.surface; // 바퀴 밑으로 보이는 바닥
+      if (B) o.codeB = B;
     }
     return o;
   }

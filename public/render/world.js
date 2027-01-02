@@ -6,7 +6,6 @@ import { PROPS, OBSTACLE_PROPS, BLOCKERS, PROP_LOOK, prefab } from './props.js';
 import { LOOK, SURFACE_LOOK } from './look.js';
 import { createVegetation } from './vegetation.js';
 import { buildings, campus } from './buildings.js';
-import { hulk } from './vehicles.js';
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, f) => new THREE.Color(a).lerp(new THREE.Color(b), f);
@@ -17,10 +16,10 @@ const wave = (s, k = 0) => { const i = Math.floor(s), f = s - i, t = f * f * (3 
 const wave2 = (x, y, k = 0) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), h = (p, q) => hash(p + q * 57.3, k); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
 const PAVED = new Set(['asphalt', 'broken']);
 
-export function buildWorld(track, mats) {
+export function buildWorld(track, mats, { gates: barred = false } = {}) {
   const { data, paths } = track, { Q } = mats, T = data.terrain, pal = data.palette, deco = data.decorativeObjects, look = LOOK[data.mapId] ?? LOOK.kaist, id = data.mapId;
   const root = new THREE.Group(), rnd = rng(77), water = T.water ?? [], anim = [];
-  const ground = mats.terrain(look.terrain), vegetation = createVegetation(mats);
+  const ground = mats.terrain(look.terrain), vegetation = createVegetation(mats, look.light.sunDir);
   const P2 = pts => pts.map(([e, n]) => [-e, n]);
   const rivers = water.filter(w => w.type === 'river').map(w => ({ ...w, pts: P2(w.points) })), lakes = water.filter(w => w.type === 'area');
 
@@ -108,10 +107,7 @@ export function buildWorld(track, mats) {
     const lay = (S, a, b, L, y, fade) => { const e = L.hard ? 0 : 0.9, D = L.hard ? [-h, h] : [-h - e, -h + 0.6, 0, h - 0.6, h + e], A = L.hard ? [1, 1] : [0, 1, 1, 1, 0], ds = P.ds; S.grid(b - a, D.length - 1, (i, j) => { const q = pt(P, a + i, D[j], y), f = fade ? Math.min(1, i / 3, (b - a - i) / 3) : 1; return [q, [q[0], q[2]], [1, 1, 1], [D[j], (a + i) * ds, Math.min(A[j], f)]]; }); };
     for (const [a, b] of runs(P, i => !hole(P, i) && !inMain(P, i, 0) && !(bridge(i) && P.samples[i].surface === 'wood'))) lay(surf(main, false), a, b, SURFACE_LOOK[main], 0);
     for (const k of new Set(P.samples.map(p => p.surface))) if (k !== main) for (const [a, b] of runs(P, i => P.samples[i].surface === k && !hole(P, i) && !inMain(P, i, 0))) lay(surf(k, true), a, b, SURFACE_LOOK[k], 0.012, true);
-    if (P.index) { // 지름길 가장자리: 본선과 구분되는 주황 점선
-      for (const s of [-1, 1]) strip(paint, P, s * h - 0.13, s * h + 0.13, 0.03, () => '#c8693a', i => i % 4 > 1 || inMain(P, i, s * h));
-      continue;
-    }
+    if (P.index) continue; // 지름길에는 차선도 표시도 없다
     const faded = i => P.samples[i].surface === 'broken' && hash(i >> 3) > 0.5, line = look.line;
     if (id === 'kaist') for (const c of [-0.14, 0.14]) strip(paint, P, c - 0.055, c + 0.055, 0.02, () => look.centre, i => !paved(P.samples[i])); // 국내 도로의 황색 복선
     else strip(paint, P, -0.07, 0.07, 0.02, () => line, i => i % 6 > 2 || !paved(P.samples[i]) || faded(i));
@@ -133,7 +129,7 @@ export function buildWorld(track, mats) {
   // ---- 코스 가장자리: 부딪히는 선(wall)은 그대로이고 겉모습만 바뀐다 ----
   const steel = mats.keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.7, side: THREE.DoubleSide }));
   const edges = new Map(), bag = (k, mat) => { if (!edges.has(k)) edges.set(k, [new Surf(), mat]); return edges.get(k)[0]; }, rail = new Geo(), posts = {}, bushes = [], ferns = [], post = (type, P, i, d, y = 0, k = 1, ry = 0) => { const q = pt(P, i, d, y); (posts[type] ??= []).push({ x: q[0], y: q[1], z: q[2], ry: P.samples[i % P.N].h + ry, k }); };
-  const hedgeTex = (() => { const m = mats.pbr('grass', { size: 1.1, color: '#8c8a62', rough: 0.95, bump: 1.6, side: THREE.DoubleSide }); return m; })();
+  const hedgeTex = (() => { const m = mats.pbr('hedge', { size: 1.4, color: '#e6e8c8', rough: 0.95, bump: 1.1, side: THREE.DoubleSide }); return m; })();
   // 절벽형: 높이 [최소, 최대], 폭, 거칠기. 재질은 지형 셰이더를 그대로 써서 땅과 이어진다
   const CLIFF = { rock: [2.6, 11, 15, 1.5], mossrock: [2.4, 7, 11, 1.1], icerock: [3, 8, 11, 1.3] };
   for (const P of paths) for (const s of [-1, 1]) {
@@ -266,6 +262,9 @@ export function buildWorld(track, mats) {
   };
   /** 스캔 모델(CC0)을 인스턴스로. size는 가장 긴 변의 미터 */
   const scan = (names, list, { size = 1, tint, cast = true, range = [0, 420], sink = 0.12 } = {}) => names.forEach((name, n) => { const mine = list.filter((_, i) => i % names.length === n); if (mine.length) mats.model(name).then(parts => { if (!parts.length) return; parts.forEach((p, j) => { const L = mine.filter((_, i) => i % parts.length === j); if (!L.length) return; const b = p.geo.boundingBox, d = Math.max(b.max.x - b.min.x, b.max.y, b.max.z - b.min.z), g = p.geo; if (!g.userData.unit) { g.scale(1 / d, 1 / d, 1 / d); g.userData.unit = true; } let m = p.mat; if (tint) { m = mats.keep(p.mat.clone()); m.color.set(tint); } root.add(instances(g, L.map(q => ({ ...q, k: q.k * size, y: q.y - q.k * size * sink, sy: 0.8 + hash(q.x) * 0.5 })), { material: m, cast, receive: true, cell: 110, range })); }); }); });
+  /** 버려진 차: 녹슨 차와 덮개를 씌운 차 */
+  const rusty = () => mats.model('parked').then(ps => { if (!ps.length) return null; const m = mats.keep(ps[0].mat.clone()); m.color.set('#a5623c'); m.roughness = 0.95; m.envMapIntensity = 0.4; return [ps[0].geo, m]; });
+  const junk = L => { rusty().then(r => r && root.add(instances(r[0], L.filter((_, i) => i % 2), { material: r[1], receive: true, cell: 120, range: [0, 380] }))); mats.model('covered_car').then(ps => ps.forEach(p => { if (p.geo.boundingBox.max.z - p.geo.boundingBox.min.z > 2) root.add(instances(p.geo, L.filter((_, i) => !(i % 2)).map(q => ({ ...q, y: q.y + 0.1 })), { material: p.mat, receive: true, cell: 120, range: [0, 380] })); })); };
   const ROCKS = ['namaqualand_boulder_03', 'namaqualand_boulder_04', 'namaqualand_boulder_06'];
   // 폭포 앞은 길에서 보이게 비워 둔다
   for (const [type, e, n, rot] of deco.placed ?? []) if (type === 'waterfall') { const a = rot * Math.PI / 180; for (let d = 0; d < 80; d += 5) fill(-e - Math.sin(a) * d, n - Math.cos(a) * d, 13); }
@@ -277,17 +276,22 @@ export function buildWorld(track, mats) {
   for (const s of deco.scatter ?? []) {
     if (s.type === 'peak') continue;
     const big = { mesa: 15, ruin: 5, hut: 4, cabin: 5, giant: 2.6, pylon: 2, wreckage: 1.6 }[s.type] ?? 0.8, list = spots(s, Math.round(s.count * (big > 1 ? 1 : Q.density)), big);
-    if (s.type === 'mesa') { for (let v = 0; v < 3; v++) { const L = list.filter((_, i) => i % 3 === v); root.add(instances(mesa(v), L, { material: mats.pbr('redrock', { size: 15, color: '#f2dccb', bump: 1.6 }), receive: true })); } continue; }
+    if (s.type === 'mesa') { for (let v = 0; v < 3; v++) { const L = list.filter((_, i) => i % 3 === v); root.add(instances(mesa(v), L.map(p => ({ ...p, sx: 0.93, sz: 0.93 })), { material: mats.pbr('redrock', { size: 15, color: '#cfc4bc', bump: 1.6 }), receive: true })); }
+      // 둘레에 스캔한 절벽을 층층이 세운다. 안쪽 기둥은 절벽 사이 빈틈을 메우는 속이다
+      const faces = []; list.forEach((p, i) => { const v = i % 3, H = [25, 19, 31][v] * p.k + 7, R = [15, 17, 11.5][v] * p.k, s = R * 1.75 / 20, h = 7.2 * s * 0.84, n = Math.max(2, Math.ceil(H / h)); for (let t = 0; t < n; t++) { const r = R * (0.84 - t / n * 0.27); for (let c = 0; c < 5; c++) { const a = (c + t * 0.5) / 5 * 6.2832 + hash(i, t) * 0.5; faces.push({ x: p.x + Math.sin(a) * r, y: p.y - 9 + t * H / n * 0.95, z: p.z + Math.cos(a) * r, ry: a, k: s * (1 - t / n * 0.22), sy: H / n / (7.2 * s) * 1.3 }); } } });
+      mats.model('namaqualand_cliff_02').then(ps => { if (!ps.length) return; const m = mats.keep(ps[0].mat.clone()); m.color.set('#dc9a78'); m.side = THREE.DoubleSide; root.add(instances(ps[0].geo, faces, { material: m, cast: false, receive: true, cell: 90, range: [0, 320] })); });
+      continue; }
     if (s.type === 'redrock') { scan(ROCKS, list, { size: 2.7, tint: '#d98c66' }); continue; }
     if (s.type === 'snowrock') { scan(ROCKS, list, { size: 2.9, tint: '#9fb0c0' }); root.add(instances(new Geo().ball(1.15, '#f4f8fb', 0, 1.15, 0, [1.05, 0.42, 0.95]).build({ smooth: 1.3 }), list, { cast: false, material: mats.pbr('snow', { size: 4 }), cell: 110, range: [0, 300] })); continue; }
     if (s.type === 'icecrystal') { scan(ROCKS, list, { size: 1.2, tint: '#a9bccb' }); continue; }
     if (s.type === 'moss') { scan(['rock_moss_set_01', ...ROCKS], list, { size: 2.6, tint: '#a3b08a' }); continue; }
-    if (s.type === 'wreckage') { const w = hulk(), L = list.map((p, i) => ({ ...p, y: p.y - 0.25 - hash(i) * 0.3, rz: (hash(i, 2) - 0.5) * 0.4, rx: (hash(i, 3) - 0.5) * 0.2 })); mats.keep(w.mat); root.add(instances(w.geo, L, { material: w.mat, receive: true, cell: 120, range: [0, 380] })); scan(['old_tyre'], list.flatMap((p, i) => [0, 1].map(k => ({ ...p, x: p.x + Math.cos(i + k * 2) * 2.6, z: p.z + Math.sin(i + k * 2) * 2.6, k: 1 }))).map(p => ({ ...p, y: gridY(p.x, p.z) })), { size: 0.85, range: [0, 130], sink: 0 }); continue; }
+    if (s.type === 'wreckage') { const L = list.map((p, i) => ({ ...p, y: p.y - 0.25 - hash(i) * 0.3, rz: (hash(i, 2) - 0.5) * 0.4, rx: (hash(i, 3) - 0.5) * 0.2 })); junk(L); scan(['old_tyre'], list.flatMap((p, i) => [0, 1].map(k => ({ ...p, x: p.x + Math.cos(i + k * 2) * 2.6, z: p.z + Math.sin(i + k * 2) * 2.6, k: 1 }))).map(p => ({ ...p, y: gridY(p.x, p.z) })), { size: 0.85, range: [0, 130], sink: 0 }); continue; }
     if (['broadleaf', 'cherry', 'snowpine', 'giant', 'palm', 'fern', 'bush', 'shrub'].includes(s.type)) { (trees[s.type] ??= []).push(...list); continue; }
     const L = PROP_LOOK[s.type]; root.add(instances(prefab(PROPS, s.type, {}, L?.[2] ?? 0), list, { material: L ? mats.pbr(L[0], { size: L[1] }) : LOWPOLY, receive: true, cell: 160, range: [0, 520] }));
   }
-  for (const [type, list] of Object.entries(trees)) plant(type, list, { tint: type === 'snowpine' ? ['#ffffff', '#dfe8f0', '#f4f6f6'] : ['#ffffff', '#eef0d8', '#dfe5c6', '#f6ecc9'] });
-  if (look.grass && Q.grass) { const s = look.grass, list = spots({ min: id === 'kaist' ? 1.4 : 0.4, max: id === 'kaist' ? 26 : 38, scale: s.scale }, Math.round(s.count * Q.grass), 0.3); plant('grass', list, { range: 62, cast: false, tint: s.color }); }
+  if (id === 'wasteland') { (trees.quiver ??= []).push(...spots({ min: 4, max: 90, scale: [0.6, 1.25] }, Math.round(120 * Q.density), 0.8)); (trees.shrub ??= []).push(...spots({ min: 1.5, max: 60, scale: [0.5, 1.1] }, Math.round(420 * Q.density), 0.5)); }
+  for (const [type, list] of Object.entries(trees)) plant(type, list, { tint: type === 'shrub' && id === 'wasteland' ? ['#e6c39a', '#d9b184', '#cfc09a'] : type === 'snowpine' ? ['#ffffff', '#dfe8f0', '#f4f6f6'] : ['#ffffff', '#eef0d8', '#dfe5c6', '#f6ecc9'] });
+  if (look.grass && Q.grass) { const s = look.grass, list = spots({ min: id === 'kaist' ? 1.4 : 0.4, max: id === 'kaist' ? 26 : 38, scale: s.scale }, Math.round(s.count * Q.grass), 0.3); plant(s.type ?? 'grass', list, { range: 62, cast: false, tint: s.color }); }
   if (deco.lamps) { const l = []; for (let s = 20, i = 0; s < M.length - 10; s += deco.lamps.every, i++) { const d = (i % 2 ? 1 : -1) * (M.wall + 0.9), q = track.at(0, s, d); if (!q.struct && roadGap(q.x, q.z) > 0.3) l.push({ x: q.x, y: q.y - 0.1, z: q.z, ry: q.h + (d > 0 ? Math.PI : 0) }); } root.add(instances(prefab(PROPS, deco.lamps.type), l, { material: LOWPOLY })); }
 
   for (const [type, e, n, rot, k] of deco.placed ?? []) {
@@ -316,41 +320,47 @@ export function buildWorld(track, mats) {
 
   // ---- 표지판, 급커브 표시 ----
   const sign = (s, text) => { const P = M, q = track.at(0, s, P.wall + 0.9), g = new THREE.Group(); const f = new Geo().cyl(0.06, 0.06, 3.5, '#8a9094', -1.9, 1.6, 0.1, [0, 0, 0], 10).cyl(0.06, 0.06, 3.5, '#8a9094', 1.9, 1.6, 0.1, [0, 0, 0], 10).box(4.9, 1.1, 0.07, mix(pal.accent, '#22282c', 0.25), 0, 2.9, 0.06); g.add(f.mesh()); const m = new THREE.Mesh(new THREE.PlaneGeometry(4.7, 0.95), label(text, { bg: `#${mix(pal.accent, '#1c2430', 0.25).getHexString()}`, fg: '#f4f2ea' })); m.position.set(0, 2.9, 0.02); m.rotation.y = Math.PI; g.add(m); g.position.set(q.x, q.y, q.z); g.rotation.y = q.h; root.add(g); };
-  for (const [p, text] of deco.signs ?? []) sign(M.sOf(p), text);
+  for (const [p, text] of deco.signs ?? []) if (!/^[←→]/.test(text)) sign(M.sOf(p), text); // 지름길은 도로에 표시하지 않는다. 미니맵에만 있다
   const chevs = { 1: [], '-1': [] };
   for (let i = 0; i < M.N; i += 7) { const k = M.samples[i].k; if (Math.abs(k) < 0.017 || M.samples[i].struct) continue; const q = track.at(0, i * M.ds, -Math.sign(k) * (M.wall + 0.9)); if (roadGap(q.x, q.z) > 0.2) chevs[Math.sign(k)].push({ x: q.x, y: q.y, z: q.z, ry: q.h }); }
   for (const s of [1, -1]) { const g = new Geo().box(1.5, 1.2, 0.05, '#1b1d1f', 0, 2, 0).cyl(0.05, 0.05, 2, '#8a9094', 0, 0.6, 0.06, [0, 0, 0], 8); for (const [y, r] of [[2.2, 1], [1.8, -1]]) g.box(0.78, 0.2, 0.03, '#e0b02e', 0, y, -0.035, 0, 0, s * r * 0.55); root.add(instances(g.build(), chevs[s], { cast: false, range: [0, 260] })); }
 
-  // ---- 출발·결승·체크포인트·지름길 관문 ----
-  const gate = (pi, s, text, color, { checker = false, tall = 6.4 } = {}) => {
+  // ---- 출발·결승·체크포인트 관문 (글자 없음) ----
+  const gate = (pi, s, color, { checker = false, tall = 6.4 } = {}) => {
     const P = paths[pi], q = track.at(pi, s), g = new THREE.Group(), w = P.wall - 0.3, f = new Geo();
     // 트러스 관문
     for (const sd of [-1, 1]) { for (const [a, b] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) f.cyl(0.045, 0.045, tall, '#9aa1a6', sd * w + a, tall / 2, b, [0, 0, 0], 8); for (let y = 0.5; y < tall; y += 0.62) f.box(0.6, 0.035, 0.035, '#8b9297', sd * w, y, -0.22, 0, 0, 0.75).box(0.6, 0.035, 0.035, '#8b9297', sd * w, y, 0.22, 0, 0, -0.75); f.box(1.1, 0.35, 1.1, '#5c6265', sd * w, 0.12, 0).box(0.56, 2.2, 0.06, mix(color, '#22262a', 0.15), sd * w, 1.5, -0.28); }
     f.box(w * 2 + 0.5, 1.3, 0.35, mix(color, '#22262a', 0.2), 0, tall - 0.35, 0); g.add(f.mesh());
-    const bw = Math.min(w * 2, 13), m = new THREE.Mesh(new THREE.PlaneGeometry(bw, bw * 96 / 512 * 0.56), label(text, { bg: '#171b1f', checker })); m.position.set(0, tall - 0.35, -0.2); m.rotation.y = Math.PI; g.add(m);
+    if (checker) { const c = new Geo(), n = Math.round(w * 2 / 0.45), e = w * 2 / n; for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) c.box(e, 0.45, 0.02, (i + j) % 2 ? '#1a1d20' : '#e4e1d8', -w + (i + 0.5) * e, tall - 0.57 + j * 0.45, -0.19); g.add(c.mesh(LOWPOLY, { cast: false })); }
     g.position.set(q.x, q.y, q.z); g.rotation.y = q.h; root.add(g); return g;
   };
   const startS = track.main.closed ? 12 : track.spawn.s + 10;
   const line = s => { const g = new Geo(), n = Math.round(M.half * 2), i = Math.round(s / M.ds); for (let c = 0; c < n; c++) for (let r = 0; r < 2; r++) { const d = -M.half + c * M.half * 2 / n, e = d + M.half * 2 / n, p = k => (x => pt(M, i + k, x, 0.04)); g.quad(p(r)(d), p(r)(e), p(r + 1)(e), p(r + 1)(d), (c + r) % 2 ? '#1d2124' : '#dcd8cc'); } add(g, layer(7)); };
-  gate(0, startS, track.main.closed ? 'START / FINISH' : 'START', '#e0622c', { checker: true, tall: 7.2 }); line(startS);
-  if (!track.main.closed) { gate(0, track.finish, 'FINISH', '#e0622c', { checker: true, tall: 7.2 }); line(track.finish); }
+  gate(0, startS, '#e0622c', { checker: true, tall: 7.2 }); line(startS);
+  if (!track.main.closed) { gate(0, track.finish, '#e0622c', { checker: true, tall: 7.2 }); line(track.finish); }
   const cps = track.checkpoints.map(c => [[0, c.s], ...c.alt.map(a => [a.path, a.s])].map(([pi, s]) => {
-    gate(pi, s, `CHECK ${c.i + 1}  ${c.name}`, pal.accent, { tall: 6 });
+    gate(pi, s, pal.accent, { tall: 6 });
     const P = paths[pi], q = track.at(pi, s), m = new THREE.Mesh(new THREE.PlaneGeometry(P.wall * 2 - 1, 4.6), new THREE.MeshBasicMaterial({ color: '#f36c32', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
     m.position.set(q.x, q.y + 2.6, q.z); m.rotation.y = q.h; root.add(m); return m;
   }));
-  for (const P of paths.slice(1)) gate(P.index, Math.min(26, P.length * 0.2), `지름길  ${P.name}`, '#e0622c', { tall: 5.4 });
+  // DUO에서 지름길 입구를 막는 차단기. 네비게이터가 열면 팔이 올라간다
+  const gates = barred ? paths.slice(1).map(P => {
+    const q = track.at(P.index, track.gateAt(P.index)), g = new THREE.Group(), arm = new THREE.Group(), w = P.wall - 0.2, f = new Geo(), b = new Geo(), n = Math.ceil(w * 2 / 0.8), e = w * 2 / n;
+    f.box(0.5, 1.15, 0.5, '#c9a227', -w, 0.5, 0).box(0.56, 0.08, 0.56, '#2a2d30', -w, 1.1, 0).box(0.9, 0.16, 0.9, '#74797c', -w, 0.02, 0).cyl(0.05, 0.06, 1, '#8a9094', w, 0.45, 0, [0, 0, 0], 10).box(0.2, 0.1, 0.16, '#3a3d40', w, 0.95, 0);
+    for (let i = 0; i < n; i++) b.box(e, 0.14, 0.07, i % 2 ? '#d9d6cd' : '#a8281c', (i + 0.5) * e, 0, 0).box(0.03, 0.55, 0.03, '#8a9094', (i + 0.5) * e, -0.32, 0); b.box(w * 2, 0.04, 0.03, '#8a9094', w, -0.6, 0).box(0.7, 0.3, 0.24, '#3a3d40', -0.4, 0, 0);
+    g.add(f.mesh()); arm.add(b.mesh()); arm.position.set(-w, 0.98, 0); g.add(arm); g.position.set(q.x, q.y, q.z); g.rotation.y = q.h; root.add(g); return { g, arm, p: 0 };
+  }) : [];
 
   // ---- 장애물 ----
   const at = (p, h) => { const g = new THREE.Group(); g.position.set(p.x, p.y, p.z); g.rotation.y = h; root.add(g); return g; };
   const blockers = track.blockers.map(b => { const p = track.at(0, b.s), g = at(p, p.h); return { update: BLOCKERS[b.type](g, { skin: b.skin, wall: M.wall, palette: pal, mats }), p: 0, g }; });
   const slick = mats.keep(new THREE.MeshStandardMaterial({ color: id === 'frozen' ? '#8fb6c8' : '#0b0c10', roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -12 }));
-  let wreck = null; const SCAN = { rock: [ROCKS[0], 2.5, { wasteland: '#cf7f58', jungle: '#a3b08a', frozen: '#a9b8c6' }[id] ?? '#bdb5a8'], barrel: ['barrel_stove', 1.3] };
+  let wreck = null; const SCAN = { rock: [ROCKS[0], 2.5, { wasteland: '#cf7f58', jungle: '#a3b08a', frozen: '#a9b8c6' }[id] ?? '#bdb5a8'], barrel: ['barrel_stove', 1.3], log: ['dead_tree_trunk', 4.9], crate: ['wooden_crate_01', 1.5], barricade: ['concrete_road_barrier_02', 1.7, null, [-0.85, 0.85]] };
   const obstacles = track.obstacles.map(o => {
     const g = at(o, o.h);
     if (o.type === 'oil') { const c = new THREE.Mesh(new THREE.CircleGeometry(1.9, 28), slick); c.rotation.x = -Math.PI / 2; c.position.y = 0.05; c.scale.y = 1.3; g.add(c); }
-    else if (o.type === 'wreck') { wreck ??= hulk(); mats.keep(wreck.mat); const m = new THREE.Mesh(wreck.geo, wreck.mat); m.position.y = -0.16; m.rotation.z = 0.05; m.castShadow = m.receiveShadow = true; g.add(m); }
-    else if (SCAN[o.type]) { const [name, size, tint] = SCAN[o.type]; mats.model(name).then(p => { if (!p.length) return; const b = p[0].geo.boundingBox, d = p[0].geo.userData.unit ? 1 : Math.max(b.max.x - b.min.x, b.max.y, b.max.z - b.min.z); let mat = p[0].mat; if (tint) { mat = mats.keep(mat.clone()); mat.color.set(tint); } const m = new THREE.Mesh(p[0].geo, mat); m.scale.setScalar(size / d); m.castShadow = m.receiveShadow = true; m.position.y = -0.08; g.add(m); }); }
+    else if (o.type === 'wreck') (wreck ??= rusty()).then(r => { if (!r) return; const m = new THREE.Mesh(...r); m.position.y = -0.16; m.rotation.z = 0.05; m.castShadow = m.receiveShadow = true; g.add(m); });
+    else if (SCAN[o.type]) { const [name, size, tint, at = [0]] = SCAN[o.type]; mats.model(name).then(p => { if (!p.length) return; const b = p[0].geo.boundingBox, d = p[0].geo.userData.unit ? 1 : Math.max(b.max.x - b.min.x, b.max.y, b.max.z - b.min.z); let mat = p[0].mat; if (tint) { mat = mats.keep(mat.clone()); mat.color.set(tint); } for (const x of at) { const m = new THREE.Mesh(p[0].geo, mat); m.scale.setScalar(size / d); m.castShadow = m.receiveShadow = true; m.position.set(x, -0.08, 0); g.add(m); } }); }
     else { const L = PROP_LOOK[o.type], m = new THREE.Mesh(prefab(OBSTACLE_PROPS, o.type, pal, L?.[2] ?? 0), L ? mats.pbr(L[0], { size: L[1] }) : LOWPOLY); m.castShadow = m.receiveShadow = true; g.add(m); }
     return { g, y: o.y, oil: o.type === 'oil', p: 0 };
   });
@@ -358,7 +368,7 @@ export function buildWorld(track, mats) {
   // ---- 거리별 표시: 가까운 나무 ↔ 먼 나무 ----
   let ranged = null, tick = 0;
   const lod = cam => { if (tick++ % 8) return; if (!ranged || ranged.n !== root.children.length) { ranged = []; root.traverse(o => { if (o.userData.range) ranged.push(o); }); ranged.n = root.children.length; } for (const o of ranged) { const d = Math.hypot(o.userData.at.x - cam.x, o.userData.at.z - cam.z), [a, b] = o.userData.range; o.visible = a ? d >= a : d < b + (b > 200 ? 0 : 0); } };
-  return { root, blockers, obstacles, cps, anim, gridY, lod, relod() { tick = 0; }, surfaces: SURFACES };
+  return { root, blockers, obstacles, gates, cps, anim, gridY, lod, relod() { tick = 0; }, surfaces: SURFACES };
 }
 
 /** 깎인 지층 기둥. 층마다 단이 지고 잡음으로 울퉁불퉁하다 */

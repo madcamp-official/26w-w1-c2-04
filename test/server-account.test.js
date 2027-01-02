@@ -45,4 +45,13 @@ test('터널 뒤: 접속자별 횟수 제한, 보안 쿠키, 캐시, 내부 주�
   const a = await fetch(base + '/main.js'); assert.equal((await fetch(base + '/main.js', { headers: { 'if-none-match': a.headers.get('etag') } })).status, 304);
   assert.match((await fetch(base + '/fonts/Saira-700.woff2')).headers.get('cache-control'), /max-age/); const no = await fetch(base + '/fonts'); assert.equal(no.status, 404); assert.equal(no.headers.get('cache-control'), 'no-store');
 });
+test('배포 뒤 예전 파일이 섞이지 않게 화면 파일 주소에 버전이 붙는다', async t => {
+  const app = await boot(); t.after(() => app.close()); const base = `http://127.0.0.1:${app.port}`, get = p => fetch(base + p);
+  const page = await get('/'), html = await page.text(); assert.equal(page.headers.get('cache-control'), 'no-store');
+  const main = /src="(\/v-[0-9a-f]{12}\/)main\.js"/.exec(html); assert.ok(main); const v = main[1];
+  assert.ok(!/(href|src)="(?!data:|\/v-)/.test(html), '버전 없는 주소가 없어야 한다');
+  for (const p of ['main.js', 'style.css', 'shared/track.js', 'vendor/three/three.module.js', 'vendor/jsm/loaders/GLTFLoader.js', 'assets/sky/kaist.hdr']) { assert.ok(html.includes(v)); const r = await get(v + p); assert.equal(r.status, 200, p); assert.match(r.headers.get('cache-control'), /immutable/); await r.arrayBuffer(); }
+  const old = await get('/v-000000000000/main.js'); assert.equal(old.status, 200); assert.equal(old.headers.get('cache-control'), 'no-store'); await old.arrayBuffer();
+  assert.equal((await get(v + '../server/db.js')).status, 404); assert.equal((await get(v + '..%2f..%2fserver%2fdb.js')).status, 404);
+});
 });

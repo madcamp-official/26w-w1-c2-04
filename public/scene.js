@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { wrap } from '/shared/track.js';
 import { buildWorld } from './render/world.js';
-import { buildCar, poseCar } from './render/vehicles.js';
+import { poseCar } from './render/vehicles.js';
+import { buildCar } from './render/concept.js';
 import { createWeather, createSpray } from './render/weather.js';
 import { createMaterials, createSky } from './render/materials.js';
 import { LOOK } from './render/look.js';
 
 /** 캔버스 하나에 맵 하나. 맵이 바뀌면 dispose 후 다시 만든다. */
-export function createScene(canvas, track, { quality = 'medium', color, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
+export function createScene(canvas, track, { quality = 'medium', color, gates = false, motion = !matchMedia('(prefers-reduced-motion:reduce)').matches } = {}) {
   const calm = !motion; // 카메라 효과(출발 연출, 시야각 변화, 흔들림)를 끈 상태
   const { data } = track, look = LOOK[data.mapId] ?? LOOK.kaist, L = look.light;
   if (!['low', 'medium', 'high'].includes(quality)) quality = 'medium';
@@ -26,7 +27,7 @@ export function createScene(canvas, track, { quality = 'medium', color, motion =
   sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Q.shadow || 1, Q.shadow || 1); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2.5;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 260 });
   scene.add(sun, sun.target);
-  const world = buildWorld(track, mats); scene.add(world.root);
+  const world = buildWorld(track, mats, { gates }); scene.add(world.root);
   const weather = createWeather(scene, look.weather, Q.particles), spray = createSpray(scene, Q.particles), dust = data.terrain.corridor;
 
   const car = buildCar(data.vehicleType, color, { quality }), ghost = buildCar(data.vehicleType, '#ffffff', { ghost: true, quality: 'low' });
@@ -51,6 +52,7 @@ export function createScene(canvas, track, { quality = 'medium', color, motion =
   function world_(s, dt) {
     world.blockers.forEach((b, i) => { b.p = s.solved?.[i] ? Math.min(1, b.p + dt / 1.1) : 0; if (Math.hypot(b.g.position.x - s.x, b.g.position.z - s.z) < 420) b.update(b.p, t); });
     world.obstacles.forEach((h, i) => { h.p = s.hit?.[i] && !h.oil ? Math.min(1, h.p + dt * 2) : 0; h.g.visible = h.p < 1; h.g.position.y = h.y + Math.sin(h.p * Math.PI) * 3; h.g.rotation.z = h.p * 5; });
+    world.gates.forEach((b, i) => { b.p = s.gates?.[i] ? Math.min(1, b.p + dt / 0.9) : 0; b.arm.rotation.z = b.p * b.p * (3 - 2 * b.p) * 1.35; });
     world.cps.forEach((ms, i) => ms.forEach(m => { const on = i === (s.cp ?? 0); m.visible = on || i === (s.cp ?? 0) - 1; m.material.color.set(on ? '#f36c32' : '#9ed6b5'); m.material.opacity = on ? 0.14 + Math.sin(t * 4) * 0.05 : 0.12; }));
     world.anim.forEach(f => f(dt, t));
   }
@@ -119,7 +121,7 @@ export function createScene(canvas, track, { quality = 'medium', color, motion =
     },
   };
   api.ready = Promise.race([
-    Promise.all([mats.ready(), sky.ready]).then(() => { if (disposed) return; camera.position.set(car.g.position.x, 4, car.g.position.z - 8); return renderer.compileAsync(scene, camera); }).catch(e => console.warn(e)),
+    Promise.all([mats.ready(), sky.ready, car.ready]).then(() => { if (disposed) return; camera.position.set(car.g.position.x, 4, car.g.position.z - 8); return renderer.compileAsync(scene, camera); }).catch(e => console.warn(e)),
     new Promise(done => setTimeout(done, 15000)),
   ]);
   return api;

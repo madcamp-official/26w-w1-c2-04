@@ -1,7 +1,6 @@
 // KAIST 건물과 캠퍼스 시설. 외곽선과 높이는 OpenStreetMap, 벽돌·화강석 외벽은 실제 캠퍼스 사진(CC BY-SA 4.0)에서 만든 텍스처다.
 import * as THREE from 'three';
 import { Geo, Surf, LOWPOLY, hash, instances, label } from './kit.js';
-import { hulk } from './vehicles.js';
 
 const RED = /^(N5|N9|N1[0-9]|N2$|N20|N21|N4|N25|W3|W5|W1$|W1-|E8|E6|E20|N6)/, GLASS = /^(E4|E11|E16|E22|E19|N1$|N24|N26|N27|N28|W2|W8|E9|E7)/;
 const FLOOR = 3.6, TILE = 10;
@@ -78,7 +77,7 @@ export function campus({ root, track, mats, height, roadGap, fill, anim, lakes }
   }
 
   // 주차된 차
-  const h = hulk(false, '#e8ecef'), cars = [], wheels = []; mats.keep(h.mat);
-  for (const [type, e, n, rot] of deco.placed ?? []) if (type === 'parked') for (let i = -1; i < 3; i++) { const ry = -rot * Math.PI / 180, x = -e + Math.cos(ry) * i * 2.9, z = n - Math.sin(ry) * i * 2.9; if (hash(i, e) < 0.2 || roadGap(x, z) < 2.6 || cars.some(c => Math.hypot(c.x - x, c.z - z) < 2.7)) continue; const y = height(x, z) + 0.05; cars.push({ x, y, z, ry }); fill(x, z, 3); for (const a of [-1, 1]) for (const b of [-1, 1]) { const u = a * h.x, v = b * h.z; wheels.push({ x: x + Math.cos(ry) * u + Math.sin(ry) * v, y: y + h.r, z: z - Math.sin(ry) * u + Math.cos(ry) * v, ry }); } }
-  if (cars.length) { root.add(instances(h.geo, cars, { material: h.mat, receive: true, tint: ['#ffffff', '#8f979c', '#3b4046', '#c9ced1', '#4a617c', '#a14a40'], range: [0, 320] })); h.wheel.forEach(w => root.add(instances(w, wheels, { material: LOWPOLY, cast: false, range: [0, 160] }))); }
+  const cars = [];
+  for (const [type, e, n, rot] of deco.placed ?? []) if (type === 'parked') for (let i = -1; i < 3; i++) { const ry = -rot * Math.PI / 180, x = -e + Math.cos(ry) * i * 2.9, z = n - Math.sin(ry) * i * 2.9; if (hash(i, e) < 0.2 || roadGap(x, z) < 2.6 || cars.some(c => Math.hypot(c.x - x, c.z - z) < 2.7)) continue; const y = height(x, z) + 0.05; cars.push({ x, y, z, ry }); fill(x, z, 3); }
+  if (cars.length) mats.model('parked').then(ps => ps.length && root.add(instances(ps[0].geo, cars, { material: ps[0].mat, receive: true, tint: ['#ffffff', '#8f979c', '#3b4046', '#c9ced1', '#4a617c', '#a14a40'], range: [0, 260] })));
 }

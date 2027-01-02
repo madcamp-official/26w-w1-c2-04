@@ -1,6 +1,9 @@
 // HTTP API. 모두 JSON이며, 바꾸는 요청은 같은 출처의 POST만 받는다.
 import { MAPS } from '../shared/maps/index.js';
 import { UserError } from './auth.js';
+import { GAME_MODES } from '../shared/modes.js';
+
+const gm = url => { const m = url.searchParams.get('gameMode') ?? 'TRIO'; if (!Object.hasOwn(GAME_MODES, m)) throw new UserError('없는 게임 모드예요.'); return m; };
 
 const readBody = req => new Promise((ok, no) => {
   let n = 0; const parts = [];
@@ -19,7 +22,7 @@ export function createApi({ db, auth, rooms, queue, metrics, lan, onProfile }) {
     'POST /api/profile': async ({ user, body }) => { const u = await auth.profile(user, body); onProfile(u); return { user: pub(u) }; },
     'GET /api/rooms': async () => ({ rooms: rooms.publicRooms() }),
     'GET /api/history': async ({ user, url }) => ({ matches: await db.history(user.id, 20, Number(url.searchParams.get('before')) || undefined) }),
-    'GET /api/stats': async ({ user }) => ({ user: pub(user), ...(await db.stats(user.id)) }),
+    'GET /api/stats': async ({ user, url }) => ({ user: pub(user), gameMode: gm(url), ...(await db.stats(user.id, gm(url))) }),
     'GET /api/friends': async ({ user }) => ({ friends: await db.friends(user.id) }),
     'POST /api/friends': async ({ user, body }) => {
       if (user.guest) throw new UserError('친구 목록은 계정을 만들면 쓸 수 있어요.', 403);
@@ -28,9 +31,9 @@ export function createApi({ db, auth, rooms, queue, metrics, lan, onProfile }) {
     },
     'GET /api/ranking': async ({ user, url }) => {
       const kind = url.searchParams.get('kind');
-      if (kind === 'rating') return { rows: await db.ratingBoard() }; if (kind === 'points') return { rows: await db.pointsBoard() };
+      if (kind === 'rating') return { rows: await db.ratingBoard(50, gm(url)) }; if (kind === 'points') return { rows: await db.pointsBoard(50, gm(url)) };
       const map = MAPS.find(m => m.mapId === url.searchParams.get('map')) ?? MAPS[0];
-      return { map: map.mapId, rows: await db.timeAttack(map.mapId, map.version, 50, kind === 'friends' ? user.id : null) };
+      return { map: map.mapId, rows: await db.timeAttack(map.mapId, map.version, 50, kind === 'friends' ? user.id : null, gm(url)) };
     },
     'GET /api/replay': async ({ user, url }) => {
       const id = Number(url.searchParams.get('match')), team = Number(url.searchParams.get('team'));

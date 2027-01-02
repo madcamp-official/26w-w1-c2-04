@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { gzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
+import { ALL_ROLES } from '../shared/modes.js';
+export const MIGRATIONS = ['001-postgres.sql', '002-game-mode.sql'];
 types.setTypeParser(20, v => { const n=Number(v); if (!Number.isSafeInteger(n)) throw new Error('Integer exceeds JSON safe range'); return n; });
 const zip = promisify(gzip);
 const pack = async v => zip(JSON.stringify(v));
 export const unpack = b => b ? JSON.parse(gunzipSync(b)) : null;
-const ROLES = new Set(['nav','steer','pedal']);
+const ROLES = new Set(ALL_ROLES);
 export async function openPostgres(connectionString, { schema = 'public' } = {}) {
   if (!/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error('Invalid schema');
   const pool = new Pool({ connectionString, max: Math.max(2, Number(process.env.DB_POOL_MAX)||10), connectionTimeoutMillis:5000, idleTimeoutMillis:30000, options:`-c timezone=UTC -c search_path=${schema},public -c statement_timeout=15000` });
@@ -17,7 +19,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
     owner = await pool.connect();
     const lock = await owner.query('SELECT pg_try_advisory_lock(hashtext(current_schema()), 72134902) AS locked');
     if (!lock.rows[0].locked) throw new Error('Another game server owns this database schema');
-    await owner.query(await readFile(new URL('../migrations/001-postgres.sql',import.meta.url),'utf8'));
+    for (const f of MIGRATIONS) await owner.query(await readFile(new URL(`../migrations/${f}`,import.meta.url),'utf8'));
     await owner.query("UPDATE matches SET status='aborted',official=0,ended_at=$1 WHERE status='playing'",[Date.now()]);
     await owner.query("UPDATE rooms SET state='CLOSED',closed_at=$1 WHERE closed_at IS NULL",[Date.now()]);
   } catch(e) { owner?.release(); await pool.end(); throw e; }
@@ -58,18 +60,18 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
     // ---- 친구 ----
     follow: async (a, b) => (await q('INSERT INTO friends VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(a, b, now())),
     unfollow: async (a, b) => (await q('DELETE FROM friends WHERE user_id = ? AND friend_id = ?').run(a, b)),
-    friends: async id => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, s.points FROM friends f JOIN users u ON u.id = f.friend_id JOIN user_statistics s ON s.user_id = u.id WHERE f.user_id = ? ORDER BY u.nickname').all(id)),
+    friends: async id => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, (SELECT SUM(a.points) FROM user_statistics a WHERE a.user_id = u.id) AS points FROM friends f JOIN users u ON u.id = f.friend_id JOIN user_statistics s ON s.user_id = u.id AND s.game_mode = \'TRIO\' WHERE f.user_id = ? ORDER BY u.nickname').all(id)),
     // ---- 방 ----
-    async saveRoom(r) { return Number((await q('INSERT INTO rooms (code, mode, origin, visibility, map_id, time_limit, host_id, state, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(r.code, r.mode, r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, now())).lastInsertRowid); },
-    updateRoom: async r => (await q('UPDATE rooms SET mode = ?, origin = ?, visibility = ?, map_id = ?, time_limit = ?, host_id = ?, state = ? WHERE id = ?').run(r.mode, r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, r.id)),
+    async saveRoom(r) { return Number((await q('INSERT INTO rooms (code, mode, game_mode, origin, visibility, map_id, time_limit, host_id, state, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(r.code, r.mode, r.gameMode ?? 'TRIO', r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, now())).lastInsertRowid); },
+    updateRoom: async r => (await q('UPDATE rooms SET mode = ?, game_mode = ?, origin = ?, visibility = ?, map_id = ?, time_limit = ?, host_id = ?, state = ? WHERE id = ?').run(r.mode, r.gameMode ?? 'TRIO', r.origin, r.visibility, r.mapId, r.timeLimit, r.hostId, r.state, r.id)),
     closeRoom: async id => (await q("UPDATE rooms SET state = 'CLOSED', closed_at = ? WHERE id = ?").run(now(), id)),
     saveMember: async (room, user, team, role) => (await q('INSERT INTO room_members (room_id, user_id, team, role, joined_at) VALUES (?,?,?,?,?) ON CONFLICT (room_id,user_id) DO UPDATE SET team = excluded.team, role = excluded.role, left_at = NULL').run(room, user, team, role, now())),
     dropMember: async (room, user) => (await q('UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), room, user)),
     // ---- 경기 ----
-    startMatch: async m => Number((await q("INSERT INTO matches (room_id, mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.origin, m.mapId, m.mapVersion, m.timeLimit, now())).lastInsertRowid),
+    startMatch: async m => Number((await q("INSERT INTO matches (room_id, mode, game_mode, origin, map_id, map_version, time_limit, status, started_at) VALUES (?,?,?,?,?,?,?,'playing',?)").run(m.roomId, m.mode, m.gameMode ?? 'TRIO', m.origin, m.mapId, m.mapVersion, m.timeLimit, now())).lastInsertRowid),
     abortMatch: async id => (await q("UPDATE matches SET status = 'aborted', official = 0, ended_at = ? WHERE id = ?").run(now(), id)),
     /** 결과 전체를 한 트랜잭션으로 저장하고, 선수별 점수 변화를 돌려준다 */
-    async finishMatch({ id, official, ranked, mapId, mapRev, teams }) {
+    async finishMatch({ id, gameMode = 'TRIO', official, ranked, mapId, mapRev, teams }) {
       return tx(async () => {
         const match = await q('SELECT id,status FROM matches WHERE id = ? FOR UPDATE').get(id);
         if (!match) throw new Error('Match does not exist');
@@ -77,7 +79,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
         if (receipt) return new Map(JSON.parse(receipt.gains));
         if (match.status !== 'playing') throw new Error('Match is not writable');
         const userIds = [...new Set(teams.flatMap(t => t.players.map(p => p.userId)))].sort((a,b)=>a-b);
-        for (const userId of userIds) await q('SELECT user_id FROM user_statistics WHERE user_id = ? FOR UPDATE').get(userId);
+        for (const userId of userIds) { await q('INSERT INTO user_statistics (user_id, game_mode) VALUES (?, ?) ON CONFLICT DO NOTHING').run(userId, gameMode); await q('SELECT user_id FROM user_statistics WHERE user_id = ? AND game_mode = ? FOR UPDATE').get(userId, gameMode); }
         (await q("UPDATE matches SET status = 'finished', official = ?, ended_at = ? WHERE id = ?").run(official ? 1 : 0, now(), id));
         const out = new Map();
         for (const t of teams) {
@@ -86,7 +88,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
           (await q('INSERT INTO match_results (match_id, team, top_speed, avg_speed, crashes, off_count, off_time, shortcuts, respawns, grinds, misses, splits, drifts, boosts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, t.team, s.top, s.avg, s.crash, s.offCount, s.off, s.shortcuts, s.respawn + s.reset, 0, s.miss, JSON.stringify(t.splits), s.drift, s.boost));
           for (const e of t.events) (await q('INSERT INTO match_events VALUES (?,?,?,?)').run(id, t.team, e[0], e[1]));
         }
-        const rating = async u => (await q('SELECT rating FROM user_statistics WHERE user_id = ?').get(u)).rating;
+        const rating = async u => (await q('SELECT rating FROM user_statistics WHERE user_id = ? AND game_mode = ?').get(u, gameMode)).rating;
         const avg = [];
         for (const t of teams) { let sum = 0; for (const p of t.players) sum += await rating(p.userId); avg.push(sum / Math.max(1, t.players.length)); }
         for (const [i, t] of teams.entries()) {
@@ -94,13 +96,13 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
           const delta = ranked ? Math.round(32 * (score - expect)) : 0;
           for (const p of t.players) {
             const points = official ? t.points : 0, clean = official && t.finished && !t.covered;
-            const old = (await q('SELECT best_time FROM map_records WHERE user_id = ? AND map_id = ? AND map_rev = ?').get(p.userId, mapId, mapRev))?.best_time, pb = clean && (old === undefined || t.time < old);
-            if (pb) (await q('INSERT INTO map_records VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (user_id,map_id,map_rev) DO UPDATE SET best_time = excluded.best_time, match_id = excluded.match_id, team = excluded.team, role = excluded.role, achieved_at = excluded.achieved_at').run(p.userId, mapId, mapRev, t.time, id, t.team, p.role, now()));
+            const old = (await q('SELECT best_time FROM map_records WHERE user_id = ? AND game_mode = ? AND map_id = ? AND map_rev = ?').get(p.userId, gameMode, mapId, mapRev))?.best_time, pb = clean && (old === undefined || t.time < old);
+            if (pb) (await q('INSERT INTO map_records (user_id, game_mode, map_id, map_rev, best_time, match_id, team, role, achieved_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (user_id,game_mode,map_id,map_rev) DO UPDATE SET best_time = excluded.best_time, match_id = excluded.match_id, team = excluded.team, role = excluded.role, achieved_at = excluded.achieved_at').run(p.userId, gameMode, mapId, mapRev, t.time, id, t.team, p.role, now()));
             (await q('INSERT INTO match_players VALUES (?,?,?,?,?,?,?,?,?)').run(id, p.userId, t.team, p.role, points, delta, pb ? 1 : 0, p.inputs, pack(p.log)));
             if (official) {
               const vs = teams.length > 1 ? 1 : 0, role = ROLES.has(p.role) ? p.role : 'nav';
-              await q(`UPDATE user_statistics SET matches = matches + 1, finishes = finishes + ?, versus = versus + ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, ranked = ranked + ?, rating = GREATEST(0, rating + ?), points = points + ?, ${role} = ${role} + 1 WHERE user_id = ?`)
-                .run(t.finished ? 1 : 0, vs, vs && t.outcome === 'win' ? 1 : 0, vs && t.outcome === 'loss' ? 1 : 0, vs && t.outcome === 'draw' ? 1 : 0, ranked ? 1 : 0, delta, points, p.userId);
+              await q(`UPDATE user_statistics SET matches = matches + 1, finishes = finishes + ?, versus = versus + ?, wins = wins + ?, losses = losses + ?, draws = draws + ?, ranked = ranked + ?, rating = GREATEST(0, rating + ?), points = points + ?, ${role} = ${role} + 1 WHERE user_id = ? AND game_mode = ?`)
+                .run(t.finished ? 1 : 0, vs, vs && t.outcome === 'win' ? 1 : 0, vs && t.outcome === 'loss' ? 1 : 0, vs && t.outcome === 'draw' ? 1 : 0, ranked ? 1 : 0, delta, points, p.userId, gameMode);
             }
             out.set(p.userId, { points, ratingDelta: delta, personalBest: pb, previousBest: old ?? null });
           }
@@ -111,7 +113,7 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
     },
     // ---- 조회 ----
     async history(user, limit = 20, before = 1e15) {
-      const rows = (await q(`SELECT m.id, m.mode, m.origin, m.map_id AS mapId, m.status, m.official, m.started_at AS at, p.team, p.role, p.points, p.rating_delta AS ratingDelta, p.personal_best AS personalBest, t.finished, t.time, t.outcome, t.checkpoints, r.top_speed AS top, r.avg_speed AS avg, r.crashes
+      const rows = (await q(`SELECT m.id, m.mode, m.game_mode AS gameMode, m.origin, m.map_id AS mapId, m.status, m.official, m.started_at AS at, p.team, p.role, p.points, p.rating_delta AS ratingDelta, p.personal_best AS personalBest, t.finished, t.time, t.outcome, t.checkpoints, r.top_speed AS top, r.avg_speed AS avg, r.crashes
         FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team JOIN match_results r ON r.match_id = m.id AND r.team = p.team WHERE p.user_id = ? AND m.id < ?::bigint ORDER BY m.id DESC LIMIT ?`).all(user, before, limit));
       if (rows.length) {
         const players = await q(`SELECT p.match_id, u.id, u.nickname, u.avatar, p.team, p.role FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id IN (${rows.map(()=>'?').join(',')}) ORDER BY p.team`).all(...rows.map(r=>r.id));
@@ -119,22 +121,22 @@ export async function openPostgres(connectionString, { schema = 'public' } = {})
       }
       return rows;
     },
-    async stats(user) {
+    async stats(user, gameMode = 'TRIO') {
       return {
-        total: (await q('SELECT * FROM user_statistics WHERE user_id = ?').get(user)),
+        total: (await q('SELECT * FROM user_statistics WHERE user_id = ? AND game_mode = ?').get(user, gameMode)),
         maps: (await q(`SELECT m.map_id AS mapId, COUNT(*) AS plays, SUM(t.finished) AS finishes, MIN(CASE WHEN t.finished = 1 THEN t.time END) AS best, AVG(CASE WHEN t.finished = 1 THEN t.time END) AS average
-          FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team WHERE p.user_id = ? AND m.official = 1 GROUP BY m.map_id`).all(user)),
+          FROM match_players p JOIN matches m ON m.id = p.match_id JOIN match_teams t ON t.match_id = m.id AND t.team = p.team WHERE p.user_id = ? AND m.game_mode = ? AND m.official = 1 GROUP BY m.map_id`).all(user, gameMode)),
       };
     },
-    timeAttack: async (map, rev, limit = 50, only = null) => (await q(`SELECT u.id, u.nickname, u.avatar, r.best_time AS time, r.role, r.match_id AS matchId, r.team, r.achieved_at AS at FROM map_records r JOIN users u ON u.id = r.user_id
-      WHERE r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[map, rev, ...(only ? [only, only] : []), limit])),
-    ratingBoard: async (limit = 50) => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(limit)),
-    pointsBoard: async (limit = 50) => (await q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(limit)),
+    timeAttack: async (map, rev, limit = 50, only = null, gameMode = 'TRIO') => (await q(`SELECT u.id, u.nickname, u.avatar, r.best_time AS time, r.role, r.match_id AS matchId, r.team, r.achieved_at AS at FROM map_records r JOIN users u ON u.id = r.user_id
+      WHERE r.game_mode = ? AND r.map_id = ? AND r.map_rev = ? AND u.is_guest = 0 ${only ? 'AND (u.id = ? OR u.id IN (SELECT friend_id FROM friends WHERE user_id = ?))' : ''} ORDER BY r.best_time, r.achieved_at LIMIT ?`).all(...[gameMode, map, rev, ...(only ? [only, only] : []), limit])),
+    ratingBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.rating, s.ranked, s.wins, s.losses FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.ranked > 0 ORDER BY s.rating DESC, s.ranked DESC LIMIT ?').all(gameMode, limit)),
+    pointsBoard: async (limit = 50, gameMode = 'TRIO') => (await q('SELECT u.id, u.nickname, u.avatar, s.points, s.matches, s.finishes FROM user_statistics s JOIN users u ON u.id = s.user_id WHERE u.is_guest = 0 AND s.game_mode = ? AND s.points > 0 ORDER BY s.points DESC, s.matches LIMIT ?').all(gameMode, limit)),
     async replay(match, team) { const r = (await q('SELECT t.replay, t.time, t.team, m.map_id AS mapId, m.map_version AS mapVersion, r.splits FROM match_teams t JOIN matches m ON m.id = t.match_id JOIN match_results r ON r.match_id = t.match_id AND r.team = t.team WHERE t.match_id = ? AND t.team = ?').get(match, team)); return r && { ...r, splits: JSON.parse(r.splits), replay: unpack(r.replay) }; },
     events: async match => (await q('SELECT team, t, type FROM match_events WHERE match_id = ? ORDER BY t').all(match)),
     played: async (match, user) => !!(await q('SELECT 1 FROM match_players WHERE match_id = ? AND user_id = ?').get(match, user)),
     isRecord: async (match, team) => !!(await q('SELECT 1 FROM map_records WHERE match_id = ? AND team = ?').get(match, team)),
     /** 팀원 중 가장 빠른 개인 최고 기록의 주행 (고스트) */
-    async ghost(users, map, rev) { const r = (await q(`SELECT match_id, team FROM map_records WHERE map_id = ? AND map_rev = ? AND user_id IN (${users.map(() => '?').join(',') || 'NULL'}) ORDER BY best_time LIMIT 1`).get(map, rev, ...users)); return r ? (await this.replay(r.match_id, r.team))?.replay : null; },
+    async ghost(users, map, rev, gameMode = 'TRIO') { const r = (await q(`SELECT match_id, team FROM map_records WHERE game_mode = ? AND map_id = ? AND map_rev = ? AND user_id IN (${users.map(() => '?').join(',') || 'NULL'}) ORDER BY best_time LIMIT 1`).get(gameMode, map, rev, ...users)); return r ? (await this.replay(r.match_id, r.team))?.replay : null; },
   };
 }

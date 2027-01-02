@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0e11">
-<meta name="description" content="Who's Driving? — 3인 협동 레이싱">
+<meta name="description" content="Who's Driving? — 2인·3인 협동 레이싱">
 <title>Who's Driving?</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c0e11'/%3E%3Cpath d='M8 26V7m0 0c6-5 10 5 17 0v12c-7 5-11-5-17 0' fill='none' stroke='%23ff6b2c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
@@ -19,6 +19,8 @@
 
 <div id="game">
   <section id="view" aria-label="전방 시야"><div id="canvas"></div><i id="edge"></i></section>
+
+  <section id="booth" aria-label="차량 화면"><div id="boothCanvas"></div><div id="grip" role="slider" aria-label="핸들" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0"></div><p id="offRoad" hidden>노면 이탈</p></section>
 
   <section id="dash">
     <div id="steerPanel" class="panel">
@@ -62,6 +64,7 @@
     <div id="clock" class="num">0:00.0</div>
     <div id="track"><div id="line"></div><div id="tinfo"></div></div>
     <div id="crew"></div>
+    <button id="mic" aria-pressed="false" hidden>마이크 꺼짐 <kbd>V</kbd></button>
     <button id="mute">소리 끄기 <kbd>M</kbd></button>
     <button id="quit">나가기</button>
   </header>
@@ -69,10 +72,12 @@
   <div id="navhud">
     <div id="mapbox"><canvas id="map" width="360" height="360"></canvas><small id="attr"></small></div>
     <div id="speedo"><span id="surface"></span><output id="navkmh" class="num">0</output><span>km/h</span></div>
-    <button id="boostBtn" aria-label="부스터 쓰기"><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span><strong>부스터</strong><kbd>E</kbd></button>
+    <div id="driver"><header>운전자 <b id="dState">대기</b></header><div class="dsteer"><i id="dSteer"></i></div><div class="dbar"><span>가속</span><i id="dThr"></i></div><div class="dbar brake"><span>제동</span><i id="dBrk"></i></div></div>
+    <button id="gateBtn" hidden><strong>지름길 열기</strong> <span id="gateDist" class="num"></span> <kbd>F</kbd></button>
     <div id="mission" hidden><header><b id="mTitle"></b><span id="mDist" class="num"></span></header><p id="mHelp"></p><div id="mBody"></div></div>
-    <div id="navkeys"><button id="resetBtn">도로로 복귀 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button></div>
+    <div id="navkeys"><button id="resetBtn">차량 복구 <kbd>R</kbd></button><button id="camBtn">시점 <kbd>C</kbd></button></div>
   </div>
+  <button id="boostBtn" aria-label="부스터 쓰기"><span class="tank"><i></i></span><span class="slots"><b></b><b></b></span><strong>부스터</strong><kbd id="kBoost">E</kbd></button>
   <div id="calls" aria-label="빠른 외침"></div>
   <div id="heard" aria-live="polite"></div>
   <div id="cover" hidden></div>

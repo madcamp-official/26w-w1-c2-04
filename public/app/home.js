@@ -1,4 +1,4 @@
-import { S, el, avatar, route, MAPS, settings, saveSettings, toast } from './ui.js';
+import { S, el, avatar, route, MAPS, settings, saveSettings, toast, modeOf, modePicker, pick, ROLES } from './ui.js';
 import { nav } from './menu.js';
 import { send } from './net.js';
 import { setVolume } from '../audio.js';
@@ -80,20 +80,27 @@ export function raceHome() {
     sound.setAttribute('aria-pressed', String(settings.volume > 0)); sound.setAttribute('aria-label', settings.volume > 0 ? '메뉴 소리 끄기' : '메뉴 소리 켜기');
   } }, icon(settings.volume > 0 ? 'volume' : 'soundoff'));
 
+  const eyebrow = el('span'), crew = el('section', { className: 'crew-strip', 'aria-label': '협동 레이싱 역할' });
+  const KEYS = { nav: ['pin', pick => (pick === 'DUO' ? 'F 지름길 · R 복구' : 'E 부스터')], steer: ['wheel', () => 'A / D · 드리프트'], pedal: ['pedal', () => 'W / S'], drive: ['wheel', () => 'A / D · W / S · 부스터'] };
+  const drawMode = () => {
+    const G = pick.mode; eyebrow.textContent = `${G} · ${modeOf(G).size}-PLAYER CO-OP`; crew.className = `crew-strip n${modeOf(G).size}`;
+    crew.replaceChildren(el('div', { className: 'crew-strip-intro' }, el('b', { textContent: 'CONTROLS' })), ...modeOf(G).roles.map(r => el('div', { className: 'crew-role' }, icon(KEYS[r][0]), el('span', {}, el('b', { textContent: ROLES[r].name }), el('small', { textContent: KEYS[r][1](G) })))));
+  };
+  drawMode();
+
   return el('div', { className: 'race-home' }, siteHeader(),
     el('main', {},
       el('section', { className: `race-hero ${settings.menu3d ? 'with-motion' : ''}`, 'aria-labelledby': 'hero-title' }, heroImage, el('div', { className: 'hero-shade' }),
         el('div', { className: 'hero-content' },
-          el('div', { className: 'hero-eyebrow' }, el('span', { className: 'live-square' }), '3-PLAYER CO-OP'),
+          el('div', { className: 'hero-eyebrow' }, el('span', { className: 'live-square' }), eyebrow),
           el('h1', { id: 'hero-title', 'aria-label': "Who's Driving?" }, "Who's", el('br'), el('span', { textContent: 'Driving?' })),
+          modePicker(pick.mode, v => { pick.mode = v; drawMode(); }),
           el('div', { className: 'hero-actions' }, el('button', { className: 'race-primary', id: 'quick', onclick: go('quick') }, icon('flag'), '레이스 시작', icon('arrow')), el('button', { className: 'hero-help', onclick: go('howto') }, icon('help'), '조작법'))),
         coordinates,
         el('div', { className: 'hero-bottom' },
           el('div', { className: 'featured-track' }, el('span', { className: 'featured-index' }, heroNumber, el('small', { textContent: '/ 04' })), el('span', { className: 'featured-label' }, el('small', { textContent: 'FEATURED TRACK' }), heroName), el('span', { className: 'featured-location' }, icon('pin'), heroLocation)),
           el('div', { className: 'hero-controls' }, weather, sound, el('button', { className: 'icon-button', onclick: cycle(-1), 'aria-label': '이전 트랙' }, icon('left')), el('button', { className: 'icon-button', onclick: cycle(1), 'aria-label': '다음 트랙' }, icon('chevron'))))),
-      el('section', { className: 'crew-strip', 'aria-label': '협동 레이싱 역할' },
-        el('div', { className: 'crew-strip-intro' }, el('b', { textContent: 'CONTROLS' })),
-        [['01', 'pin', '네비게이터', 'E 부스터'], ['02', 'wheel', '핸들', 'A / D · 드리프트'], ['03', 'pedal', '페달', 'W / S']].map(([n, i, t, keys]) => el('div', { className: 'crew-role' }, el('small', { textContent: n }), icon(i), el('span', {}, el('b', { textContent: t }), el('small', { textContent: keys }))))),
+      crew,
       el('section', { className: 'track-section', 'aria-labelledby': 'tracks-title' },
         el('div', { className: 'section-heading' }, el('h2', { id: 'tracks-title', textContent: 'SELECT TRACK' }), filters),
         trackGrid,
@@ -101,7 +108,7 @@ export function raceHome() {
       el('section', { className: 'play-together', 'aria-label': '친구와 플레이' },
         el('div', { className: 'together-heading' }, icon('users'), el('b', { textContent: 'MULTIPLAYER' })),
         el('div', { className: 'together-actions' },
-          el('button', { className: 'utility-button', id: 'friends', onclick: () => send({ t: 'create', mode: 'coop', visibility: 'private', mapId: selected }) }, icon('users'), '친구와 플레이'),
+          el('button', { className: 'utility-button', id: 'friends', onclick: () => send({ t: 'create', mode: 'coop', gameMode: pick.mode, visibility: 'private', mapId: selected }) }, icon('users'), '친구와 플레이'),
           el('button', { className: 'utility-button', id: 'make', onclick: () => nav.go('create', selected) }, icon('plus'), '방 만들기'),
           el('button', { className: 'utility-button', id: 'go-browse', onclick: go('browse') }, icon('grid'), '공개 방')),
         el('form', { className: 'join-form', onsubmit: e => { e.preventDefault(); if (code.value.trim().length !== 4) return toast('방 코드는 네 글자예요.'); send({ t: 'join', code: code.value.trim().toUpperCase() }); } }, icon('key'), code, el('button', { 'aria-label': '코드로 방 참여' }, icon('arrow'))))),

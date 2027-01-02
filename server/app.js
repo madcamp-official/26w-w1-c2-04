@@ -11,6 +11,10 @@ import { createAuth, UserError } from './auth.js';
 import { RoomManager } from './rooms.js';
 import { Matchmaker } from './matchmaking.js';
 import { createApi, sameOrigin } from './api.js';
+import { GAME_MODES, modeOf, queueOf } from '../shared/modes.js';
+
+// 음성 채팅이 서로의 주소를 찾을 때 쓰는 STUN 서버. 마이크를 켠 사람만 접속한다. ICE_SERVERS='[]'로 끌 수 있다
+const ICE = (() => { try { return JSON.parse(process.env.ICE_SERVERS ?? '') } catch { return [{ urls: 'stun:stun.l.google.com:19302' }]; } })();
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain' };
@@ -32,7 +36,7 @@ const versioned = (html, v) => html.replace(/(href|src)="(?![a-z]+:|[/#])/g, `$1
   .replace(/<script type="importmap">.*?<\/script>/s, `<script type="importmap">${JSON.stringify({ imports: { three: `/v-${v}/vendor/three/three.module.js`, '/vendor/': `/v-${v}/vendor/`, '/shared/': `/v-${v}/shared/` } })}</script>`);
 // 다른 기기가 접속할 수 없는 가상 어댑터(WSL, VirtualBox, VPN)는 빼고, 핫스팟 주소를 맨 앞에 둔다
 const HOTSPOT = '192.168.137.1', VIRTUAL_MAC = /^(00:15:5d|0a:00:27|08:00:27|00:ff|00:50:56|00:0c:29)/i;
-const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset']);
+const DT = 1 / 60, INPUT = new Set(['steer', 'pedal', 'drift', 'boost', 'act', 'reset', 'open']);
 
 export async function startServer({ port = 3000, host, dbFile, databaseUrl = process.env.DATABASE_URL, schema, quiet = false } = {}) {
   const db = await openDb({dbFile,databaseUrl,schema}), auth = createAuth(db), socks = new Map(), profiles = new Map();
@@ -68,7 +72,7 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
     } catch { if (!res.headersSent) res.writeHead(404, { 'cache-control': 'no-store' }); res.end('not found'); }
   });
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 12288 });
   server.on('upgrade', async (req, sock, head) => {
     try {
     sock.on('error', () => {}); const user = sameOrigin(req) ? await auth.user(req) : null;
@@ -85,25 +89,26 @@ export async function startServer({ port = 3000, host, dbFile, databaseUrl = pro
     ws.on('message', raw => {
       const now = Date.now(); budget = Math.min(120, budget + (now - at) * 0.1); at = now; if (--budget < 0) { stat.rejected++; return; }
       let m; try { m = JSON.parse(raw); } catch { return; } if (!m || typeof m !== 'object' || ws.replaced) return;
+      if (raw.length > 1024 && m.t !== 'rtc') { stat.rejected++; return; } // 긴 메시지는 음성 연결 정보뿐이다
       const execute = async () => { if(ws.replaced || socks.get(id)!==ws || ws.readyState!==1) return; try { await handle(id, ws, m); } catch(e) { if(e instanceof UserError) hub.send(id,{t:'error',msg:e.message}); else { console.error('[ws]',m.t,e); hub.send(id,{t:'error',msg:'Database operation failed'}); } } };
       if(INPUT.has(m.t) || m.t==='ping') void execute(); else controls=controls.then(execute);
     });
     ws.on('close', () => { if (ws.replaced || socks.get(id) !== ws) return; socks.delete(id); queue.cancel(id); rooms.offline(id); });
-    hub.send(id, { t: 'hello', user: name(id), now: Date.now(), inRoom: !!rooms.of(id) }); rooms.resume(id);
+    hub.send(id, { t: 'hello', user: name(id), now: Date.now(), ice: ICE, inRoom: !!rooms.of(id) }); rooms.resume(id);
   }
   async function handle(id, ws, m) {
     if (INPUT.has(m.t)) { if (!rooms.input(id, m)) stat.rejected++; return; }
     if (m.t === 'ping') { if (Number.isFinite(m.rtt) && m.rtt >= 0 && m.rtt < 1e4) { stat.rtt.push(Math.round(m.rtt)); if (stat.rtt.length > 500) stat.rtt.shift(); } return hub.send(id, { t: 'pong', c: Number(m.c) || 0 }); }
-    if (m.t === 'create') { if (rooms.of(id)) throw new UserError('이미 방에 있어요.'); queue.cancel(id); const r = await rooms.create(m, id); rooms.add(r, id, { roles: r.mode === 'practice' ? ['nav', 'steer', 'pedal'] : [] }); return rooms.sync(r); }
+    if (m.t === 'create') { if (rooms.of(id)) throw new UserError('이미 방에 있어요.'); queue.cancel(id); const r = await rooms.create(m, id); rooms.add(r, id, { roles: r.mode === 'practice' ? [...modeOf(r.gameMode).roles] : [] }); return rooms.sync(r); }
     if (m.t === 'join') { queue.cancel(id); return void rooms.join(id, m.code); }
     if (m.t === 'leave') return rooms.leave(id);
     if (m.t === 'queue') {
       if (m.mode !== 'coop' && m.mode !== 'versus') throw new UserError('없는 대기열이에요.');
-      const room = rooms.of(id);
-      if (!room) { if (!(await queue.enqueue(m.mode, [{ userId: id, pref: m.pref }]))) throw new UserError('이미 찾고 있어요.'); return; }
-      // 3명이 준비된 협동 방은 팀째로 대전 대기열에 들어간다
-      if (m.mode !== 'versus' || room.mode !== 'coop' || room.hostId !== id || !rooms.canStart(room)) throw new UserError('3명이 모두 준비한 협동 방의 방장만 팀 대전을 찾을 수 있어요.');
-      const team = [...room.members.values()].map(x => ({ userId: x.userId, pref: x.roles[0] })); for (const p of team) rooms.leave(p.userId); return await queue.enqueue('versus', team);
+      const room = rooms.of(id), gameMode = room?.gameMode ?? m.gameMode ?? 'TRIO'; if (!Object.hasOwn(GAME_MODES, gameMode)) throw new UserError('없는 게임 모드예요.');
+      if (!room) { if (!(await queue.enqueue(queueOf(gameMode, m.mode), [{ userId: id, pref: m.pref }]))) throw new UserError('이미 찾고 있어요.'); return; }
+      // 모두 준비된 협동 방은 팀째로 대전 대기열에 들어간다
+      if (m.mode !== 'versus' || room.mode !== 'coop' || room.hostId !== id || !rooms.canStart(room)) throw new UserError('모두 준비한 협동 방의 방장만 팀 대전을 찾을 수 있어요.');
+      const team = [...room.members.values()].map(x => ({ userId: x.userId, pref: x.roles[0] })); for (const p of team) rooms.leave(p.userId); return await queue.enqueue(queueOf(gameMode, 'versus'), team);
     }
     if (m.t === 'unqueue') return queue.cancel(id);
     await rooms.act(id, m);

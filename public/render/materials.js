@@ -123,7 +123,7 @@ export function createMaterials(mapId, quality, renderer) {
         g.scene.traverse(o => {
           if (!o.isMesh) return;
           const geo = plain(o.geometry).applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.computeBoundingBox(); geo.computeBoundingSphere();
-          const m = keep(o.material); m.metalnessMap = null; if (!m.roughnessMap) m.roughness = 0.9; if (m.map) { m.map.anisotropy = aniso; textures.set(`${name}${out.length}`, m.map); } if (!Q.normals) m.normalMap = null;
+          const m = keep(name === 'parked' ? new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.4 }) : o.material); m.metalnessMap = null; if (!m.roughnessMap && name !== 'parked') m.roughness = 0.9; if (m.map) { m.map.anisotropy = aniso; textures.set(`${name}${out.length}`, m.map); } if (!Q.normals) m.normalMap = null;
           if (m.alphaTest || m.transparent) { m.transparent = false; m.alphaTest = 0.4; m.side = THREE.DoubleSide; }
           out.push({ geo, mat: m, node: o.parent?.name ?? '' });
         });
@@ -134,7 +134,7 @@ export function createMaterials(mapId, quality, renderer) {
     return models.get(name);
   };
   return {
-    Q, tex, pbr, terrain, road, model, keep, noise, aniso, pending, get far() { return tex('/img/vegetation-atlas.webp', { srgb: true }); },
+    Q, tex, pbr, terrain, road, model, keep, noise, aniso, pending,
     ready: () => Promise.all(pending),
     dispose() { dead = true; for (const t of textures.values()) t.dispose(); for (const m of materials) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } noise.dispose(); models.clear(); },
   };
@@ -142,7 +142,7 @@ export function createMaterials(mapId, quality, renderer) {
 /** 양자화된 정점을 일반 실수로 푼다 (행렬을 적용하려면 필요) */
 function plain(src) {
   const g = new THREE.BufferGeometry(); if (src.index) g.setIndex(src.index.clone());
-  for (const k of ['position', 'normal', 'uv']) { const a = src.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
+  for (const k of ['position', 'normal', 'uv', 'color']) { const a = src.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
   return g;
 }
 

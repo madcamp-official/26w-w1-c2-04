@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test \"test/*.test.js\"",
     "test:online": "node test/online.mjs",
-    "test:load": "node test/load.mjs"
+    "test:load": "node test/load.mjs",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate-sqlite.mjs"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "three": "^0.188.0",
     "ws": "^8.23.4"
   }

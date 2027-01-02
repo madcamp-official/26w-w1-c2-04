@@ -40,7 +40,7 @@ test('협동 경기: 상태 순서, 역할 검증, 정보 분리, 결과 저장'
   const s = await a.api('/api/stats'); assert.equal(s.total.finishes, 1); assert.equal(s.total.nav, 1); assert.ok(Math.abs(s.maps[0].best - r.teams[0].time) < 0.01);
   assert.equal((await a.api('/api/ranking?map=kaist')).rows.length, 0, '게스트는 랭킹에 없다');
   await a.api('/api/register', { login: 'garam', password: 'longenough', nickname: '가람' }); assert.equal((await a.api('/api/ranking?map=kaist')).rows[0].nickname, '가람');
-  assert.ok((await a.api(`/api/replay?match=${h[0].id}&team=0`)).replay.length > 5); assert.ok(app.db.events(h[0].id).some(e => e.type === 'finish'));
+  assert.ok((await a.api(`/api/replay?match=${h[0].id}&team=0`)).replay.length > 5); assert.ok((await app.db.events(h[0].id)).some(e => e.type === 'finish'));
   a.send({ t: 'again', ready: true }); await until(() => a.room.state === 'READY' && a.me().ready, '다시 하기');
 });
 test('연습: 혼자 세 역할, 공식 기록 제외', async t => {
